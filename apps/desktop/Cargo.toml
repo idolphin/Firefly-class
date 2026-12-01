@@ -1,0 +1,30 @@
+[package]
+name = "firefly-class-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "firefly_class_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.0.5", features = [] }
+
+[dependencies]
+anyhow.workspace = true
+chrono.workspace = true
+firefly-core = { path = "../../crates/core" }
+firefly-platform = { path = "../../crates/platform" }
+firefly-server = { path = "../../crates/server" }
+firefly-storage = { path = "../../crates/storage" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2.2.5", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2.2.0"
+tauri-plugin-global-shortcut = "2.2.0"
+tauri-plugin-single-instance = "2.2.2"
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+uuid.workspace = true

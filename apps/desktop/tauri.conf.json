@@ -1,0 +1,55 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Firefly Class",
+  "version": "0.1.0",
+  "identifier": "com.firefly.class",
+  "build": {
+    "beforeDevCommand": "npm --prefix ../.. run dev:web",
+    "devUrl": "http://127.0.0.1:5173/screen",
+    "beforeBuildCommand": "npm --prefix ../.. run build:web",
+    "frontendDist": "../web/dist"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [
+      {
+        "label": "screen",
+        "title": "Firefly Class · 萤火班级大屏",
+        "url": "/screen",
+        "width": 1280,
+        "height": 760,
+        "minWidth": 420,
+        "minHeight": 84,
+        "resizable": true,
+        "fullscreen": false,
+        "center": true,
+        "visible": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self' http://127.0.0.1:47820 ws://127.0.0.1:47820; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": {
+        "type": "embedBootstrapper",
+        "silent": false
+      },
+      "nsis": {
+        "displayLanguageSelector": false,
+        "languages": ["SimpChinese", "English"],
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}

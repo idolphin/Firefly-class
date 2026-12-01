@@ -1,0 +1,29 @@
+# Dependencies & build artifacts
+node_modules/
+target/
+apps/web/dist/
+apps/desktop/gen/
+*.tsbuildinfo
+
+# Local runtime data & sensitive files (NEVER commit real class DB or tokens)
+*.db
+*.db-wal
+*.db-shm
+*.db.bak.*
+.firefly-data/
+data/
+media/
+
+# Release archives (tracked selectively or built on demand)
+release/*.tar.gz
+release/*.zip
+release/*.exe
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+.env
+.env.local

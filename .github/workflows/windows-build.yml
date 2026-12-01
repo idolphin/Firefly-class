@@ -1,0 +1,54 @@
+name: Build Windows x64 Installer (NSIS & Portable)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust stable (MSVC x64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build web frontend
+        run: npm run build:web
+
+      - name: Run Rust & Web automated tests
+        run: |
+          npm run test:web
+          cargo test --workspace
+
+      - name: Build Tauri Windows NSIS installer
+        run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
+        working-directory: apps/desktop
+
+      - name: Package portable zip and SHA256 checksums
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
+          $nsis = Get-ChildItem -Path target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter "*-setup.exe" | Select-Object -First 1
+          Copy-Item $nsis.FullName "release-artifacts/Firefly-Class-Windows-x64-Setup.exe"
+          Compress-Archive -Path "target/x86_64-pc-windows-msvc/release/firefly-class-desktop.exe" -DestinationPath "release-artifacts/Firefly-Class-Windows-x64-Portable.zip" -Force
+          Get-FileHash release-artifacts/* -Algorithm SHA256 | Format-Table -AutoSize | Out-File -Encoding utf8 release-artifacts/SHA256SUMS.txt
+
+      - name: Upload Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: firefly-class-windows-x64
+          path: release-artifacts/

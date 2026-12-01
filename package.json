@@ -1,0 +1,23 @@
+{
+  "name": "firefly-class",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Firefly Class (萤火班级) — Local-first classroom management & big-screen companion",
+  "workspaces": [
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:web": "npm --workspace apps/web run dev",
+    "build:web": "npm --workspace apps/web run build",
+    "test:web": "npm --workspace apps/web run test",
+    "typecheck": "npm --workspace apps/web run typecheck",
+    "server:dev": "cargo run -p firefly-server",
+    "desktop:dev": "tauri dev -c apps/desktop/tauri.conf.json",
+    "desktop:build": "tauri build -c apps/desktop/tauri.conf.json",
+    "test:rust": "cargo test --workspace",
+    "test": "npm run test:web && npm run test:rust"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.3.1"
+  }
+}
