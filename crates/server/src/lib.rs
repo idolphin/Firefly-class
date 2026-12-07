@@ -1,3 +1,5 @@
+mod phase1_routes;
+
 use anyhow::Result;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, Path, Query, State};
@@ -7,8 +9,8 @@ use axum::routing::{delete, get, patch, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, Local, Utc};
 use firefly_core::{
-    evaluate_due_rules, evaluate_schedule, CommandRequest, CommandResult, CommandStatus,
-    ControlAction, DashboardPayload, DisplayMode, ScreenState,
+    evaluate_due_rules, evaluate_schedule_with_term, CommandRequest, CommandResult, CommandStatus,
+    ControlAction, DashboardPayload, DisplayMode, MonitorDescriptor, ScreenState,
 };
 use firefly_platform::{detect_fullscreen_app, FullscreenReport, TtsController, TtsVoiceStatus};
 use firefly_storage::{Storage, DEFAULT_CLASS_ID};
@@ -43,6 +45,18 @@ pub trait WindowBridge: Send + Sync {
     }
     fn set_autostart(&self, _enabled: bool) -> Result<bool> {
         Ok(false)
+    }
+    fn list_monitors(&self) -> Vec<MonitorDescriptor> {
+        vec![MonitorDescriptor {
+            id: "primary".to_string(),
+            name: "主显示器（默认）".to_string(),
+            width: 1920,
+            height: 1080,
+            is_primary: true,
+        }]
+    }
+    fn apply_target_display(&self, target_display: &str) -> String {
+        format!("已保存目标显示器设置：{}（独立服务端模式下由客户端浏览器窗口决定显示屏幕）", target_display)
     }
 }
 
@@ -86,16 +100,11 @@ pub struct AppEngine {
 impl AppEngine {
     pub fn new(storage: Storage, window_bridge: Arc<dyn WindowBridge>, port: u16) -> Self {
         let (events_tx, _) = broadcast::channel(64);
-        let initial_font_scale = storage
-            .get_setting("font_scale")
-            .ok()
-            .flatten()
-            .and_then(|v| v.as_f64())
-            .map(|f| f as f32)
-            .unwrap_or(1.0);
+        let display_config = storage.get_display_config();
 
         let mut state = ScreenState::default();
-        state.font_scale = initial_font_scale;
+        state.font_scale = display_config.font_scale;
+        state.display_config = display_config;
 
         Self {
             storage,
@@ -135,13 +144,33 @@ impl AppEngine {
     }
 
     pub fn build_dashboard(&self) -> Result<DashboardPayload> {
+        let now_local = Local::now().naive_local();
+        let today_ymd = now_local.date().format("%Y-%m-%d").to_string();
+        let _ = self
+            .storage
+            .auto_archive_expired_countdowns(DEFAULT_CLASS_ID, &today_ymd);
+
         let class_info = self.storage.get_class_info(DEFAULT_CLASS_ID)?;
         let slots = self.storage.list_time_slots(DEFAULT_CLASS_ID)?;
         let entries = self.storage.list_timetable_entries(DEFAULT_CLASS_ID)?;
         let subjects = self.storage.list_subjects(DEFAULT_CLASS_ID)?;
         let overrides = self.storage.list_schedule_overrides(DEFAULT_CLASS_ID)?;
-        let schedule = evaluate_schedule(&slots, &entries, &subjects, &overrides, Local::now().naive_local());
-        let announcements = self.storage.list_announcements(DEFAULT_CLASS_ID, true)?;
+        let term_start = self.storage.get_term_start_date();
+        let schedule = evaluate_schedule_with_term(
+            &slots,
+            &entries,
+            &subjects,
+            &overrides,
+            now_local,
+            Some(&term_start),
+        );
+        // Student screen only receives published announcements within their [starts_at, expires_at] window
+        let announcements = self
+            .storage
+            .list_announcements(DEFAULT_CLASS_ID, true)?
+            .into_iter()
+            .filter(|a| a.is_active_at(now_local))
+            .collect();
         let countdowns = self.storage.list_countdowns(DEFAULT_CLASS_ID)?;
         let assignments = self.storage.list_assignments(DEFAULT_CLASS_ID)?;
         let recent_rewards = self.storage.list_recent_rewards(DEFAULT_CLASS_ID, 8)?;
@@ -151,6 +180,8 @@ impl AppEngine {
         let mut screen = self.screen_state.lock().unwrap().clone();
         screen.tts_speaking = self.tts.is_speaking();
         screen.tts_current_text = self.tts.current_text();
+        screen.display_config = self.storage.get_display_config();
+        screen.font_scale = screen.display_config.font_scale;
 
         Ok(DashboardPayload {
             class_info,
@@ -453,13 +484,32 @@ impl AppEngine {
             }
             ControlAction::SetFontScale { font_scale } => {
                 let clamped = font_scale.clamp(0.85, 1.4);
-                self.screen_state.lock().unwrap().font_scale = clamped;
-                let _ = self
-                    .storage
-                    .set_setting("font_scale", &serde_json::json!(clamped));
+                let mut cfg = self.storage.get_display_config();
+                cfg.font_scale = clamped;
+                let _ = self.storage.set_display_config(&cfg);
+                {
+                    let mut s = self.screen_state.lock().unwrap();
+                    s.font_scale = clamped;
+                    s.display_config = cfg;
+                }
                 (
                     CommandStatus::Applied,
                     format!("大屏字号比例已调整为 {:.0}%", clamped * 100.0),
+                )
+            }
+            ControlAction::UpdateDisplayConfig { config } => {
+                let mut cfg = config.clone();
+                cfg.font_scale = cfg.font_scale.clamp(0.85, 1.4);
+                let _ = self.storage.set_display_config(&cfg);
+                {
+                    let mut s = self.screen_state.lock().unwrap();
+                    s.font_scale = cfg.font_scale;
+                    s.display_config = cfg.clone();
+                }
+                let mon_msg = self.window_bridge.apply_target_display(&cfg.target_display);
+                (
+                    CommandStatus::Applied,
+                    format!("大屏外观与模块配置已实时生效（{}）", mon_msg),
                 )
             }
         }
@@ -596,7 +646,15 @@ impl AppEngine {
                         engine_sched.storage.list_schedule_overrides(DEFAULT_CLASS_ID),
                     ) {
                         let now_local = Local::now().naive_local();
-                        let snap = evaluate_schedule(&slots, &entries, &subjects, &overrides, now_local);
+                        let term_start = engine_sched.storage.get_term_start_date();
+                        let snap = evaluate_schedule_with_term(
+                            &slots,
+                            &entries,
+                            &subjects,
+                            &overrides,
+                            now_local,
+                            Some(&term_start),
+                        );
                         let due = {
                             let fired = engine_sched.fired_automation_keys.lock().unwrap();
                             evaluate_due_rules(&rules, &snap, now_local, &fired)
@@ -752,7 +810,7 @@ fn extract_bearer_token(headers: &HeaderMap) -> Option<String> {
 }
 
 /// Enforces local-only default + remote access switch + Bearer token auth for non-loopback clients.
-fn authorize_request(
+pub(crate) fn authorize_request(
     engine: &AppEngine,
     addr: SocketAddr,
     headers: &HeaderMap,
@@ -825,6 +883,7 @@ pub fn build_router(engine: Arc<AppEngine>, static_web_dir: Option<PathBuf>) -> 
         .route("/api/system/backup", post(backup_handler))
         .route("/api/system/autostart", post(set_autostart_handler))
         .route("/ws", get(ws_handler))
+        .merge(phase1_routes::phase1_router())
         .with_state(engine)
         .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any));
 
@@ -937,6 +996,8 @@ struct CreateAnnouncementBody {
     status: String,
     #[serde(default)]
     is_pinned: bool,
+    starts_at: Option<String>,
+    expires_at: Option<String>,
 }
 
 fn default_draft() -> String {
@@ -960,12 +1021,14 @@ async fn create_announcement_handler(
         )
             .into_response();
     }
-    match engine.storage.create_announcement(
+    match engine.storage.create_announcement_full(
         DEFAULT_CLASS_ID,
         body.title.trim(),
         body.content.trim(),
         &body.status,
         body.is_pinned,
+        body.starts_at.as_deref(),
+        body.expires_at.as_deref(),
     ) {
         Ok(ann) => {
             let _ = engine.storage.record_operation_log(
@@ -985,8 +1048,12 @@ async fn create_announcement_handler(
 
 #[derive(Deserialize)]
 struct UpdateAnnouncementBody {
-    status: String,
+    title: Option<String>,
+    content: Option<String>,
+    status: Option<String>,
     is_pinned: Option<bool>,
+    starts_at: Option<Option<String>>,
+    expires_at: Option<Option<String>>,
 }
 
 async fn update_announcement_handler(
@@ -999,10 +1066,17 @@ async fn update_announcement_handler(
     if let Err(resp) = authorize_request(&engine, addr, &headers, None) {
         return resp;
     }
-    match engine
-        .storage
-        .update_announcement_status(&id, &body.status, body.is_pinned)
-    {
+    let starts_ref = body.starts_at.as_ref().map(|o| o.as_deref());
+    let expires_ref = body.expires_at.as_ref().map(|o| o.as_deref());
+    match engine.storage.update_announcement_full(
+        &id,
+        body.title.as_deref().map(str::trim),
+        body.content.as_deref().map(str::trim),
+        body.status.as_deref(),
+        body.is_pinned,
+        starts_ref,
+        expires_ref,
+    ) {
         Ok(true) => {
             engine.broadcast_dashboard();
             Json(serde_json::json!({ "ok": true })).into_response()

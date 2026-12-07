@@ -34,3 +34,25 @@
 - 端到端验证脚本 `tests/phase0_verify.mjs` 8/8 全部通过。
 - 浏览器三端实测 0 控制台报错并保存 4 张运行截图至 `docs/screenshots/`。
 - Windows 特有能力与 NSIS 安装包已做好完整适配代码与 CI 构建工作流，因当前开发机为 macOS，所有 Windows 实机项在 `docs/ACCEPTANCE.md` 中诚实标注为「待 Windows 实机验证」。
+
+
+---
+
+## 2026-12-07 · Phase 1（名单、课程表、作息、通知、倒数日与今日看板完整版）
+
+### 1. 数据库升级与自动备份验证
+- 新增迁移脚本 `crates/storage/migrations/0002_phase1_schedule_and_settings.sql`，支持全天节假日覆盖（`schedule_overrides.time_slot_id` 可空）并写入默认学期开学基准日 `term_start_date`。
+- 重启 `firefly-server` 升级已有 Phase 0 数据库时，实测自动触发升级前备份：`.firefly-data/firefly_class.db.bak.20261207045743`，原 44 名虚构学生与历史数据零丢失。
+
+### 2. 核心业务实现
+- **学生名单与小组**：实现 `RosterManager` 与对应 REST API（`/api/class`、`/api/students`、`/api/students/import-csv`、`/api/students/export-csv`、`/api/groups`），通过软停用与稳定 `student_id` 确保改名、改学号、换组后红花/作业等历史记录保持完整。
+- **课程表与作息引擎**：`crates/core::schedule` 升级为 `evaluate_schedule_with_term`，自动计算第 N 周与单/双周；前端 `TimetableManager` 提供全周/单周/双周网格、作息时间段、学科课前准备、临时调课与全天节假日覆盖、JSON/CSV 导入导出。
+- **通知全生命周期**：扩展通知编辑、`starts_at`/`expires_at` 有效时间窗口自动过滤、置顶切换、撤回与删除，大屏仅展示已发布且在有效时间窗内的通知。
+- **多倒数日与到期自动归档**：实现 `CountdownManager` 与后端 `auto_archive_expired_countdowns`，已过目标日期的倒数日自动停止倒计时并归档。
+- **学生大屏外观与多显示器**：实现 `DisplayConfig`（7 项模块开关、3 套主题、标准/1366×768 一屏紧凑布局、字号缩放、目标显示器选择），并在 `apps/desktop/src/lib.rs` 接入 Tauri 2 `available_monitors()` 与目标显示器移动。
+
+### 3. 验收测试结果
+- Rust 单元测试：**7/7 通过**（含单双周/节假日调度、通知生效期、学生改名保历史、倒数日自动归档、课表 CSV 读写）。
+- 前端构建（`tsc -b && vite build`）：989ms 零报错；Vitest 单元测试：**3/3 通过**。
+- 端到端实测：`phase0_verify.mjs` **8/8 回归通过** + `phase1_verify.mjs` **6/6 全部通过**。
+- 浏览器 1366×768 实测：0 控制台报错，紧凑版今日看板实现 1366×768 一屏零滚动完整显示，保存 4 张 Phase 1 截图至 `docs/screenshots/`。

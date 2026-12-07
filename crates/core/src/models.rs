@@ -32,6 +32,48 @@ pub struct ActiveActivity {
     pub reveal_answer: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct DisplayConfig {
+    pub theme: String,        // firefly_warm | classroom_high_contrast | evening_dark
+    pub layout: String,       // standard | compact
+    pub font_scale: f32,      // 0.85 .. 1.4
+    pub target_display: String, // primary | monitor:<index>
+    pub show_announcements: bool,
+    pub show_timetable: bool,
+    pub show_current_next: bool,
+    pub show_assignments: bool,
+    pub show_countdowns: bool,
+    pub show_rewards: bool,
+    pub show_motto: bool,
+}
+
+impl Default for DisplayConfig {
+    fn default() -> Self {
+        Self {
+            theme: "firefly_warm".to_string(),
+            layout: "standard".to_string(),
+            font_scale: 1.0,
+            target_display: "primary".to_string(),
+            show_announcements: true,
+            show_timetable: true,
+            show_current_next: true,
+            show_assignments: true,
+            show_countdowns: true,
+            show_rewards: true,
+            show_motto: true,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MonitorDescriptor {
+    pub id: String,
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub is_primary: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScreenState {
     pub mode: DisplayMode,
@@ -48,6 +90,7 @@ pub struct ScreenState {
     pub tts_speaking: bool,
     pub tts_current_text: Option<String>,
     pub font_scale: f32,
+    pub display_config: DisplayConfig,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -68,6 +111,7 @@ impl Default for ScreenState {
             tts_speaking: false,
             tts_current_text: None,
             font_scale: 1.0,
+            display_config: DisplayConfig::default(),
             updated_at: Utc::now(),
         }
     }
@@ -124,6 +168,9 @@ pub enum ControlAction {
     },
     SetFontScale {
         font_scale: f32,
+    },
+    UpdateDisplayConfig {
+        config: DisplayConfig,
     },
 }
 
@@ -202,6 +249,53 @@ pub struct Announcement {
     pub updated_at: String,
 }
 
+impl Announcement {
+    /// Checks whether an announcement should be shown on the student screen at `now_local_iso` (YYYY-MM-DDTHH:MM or RFC3339).
+    pub fn is_active_at(&self, now: chrono::NaiveDateTime) -> bool {
+        if self.status != "published" {
+            return false;
+        }
+        if let Some(ref s) = self.starts_at {
+            if let Some(dt) = parse_flexible_datetime(s, false) {
+                if now < dt {
+                    return false;
+                }
+            }
+        }
+        if let Some(ref e) = self.expires_at {
+            if let Some(dt) = parse_flexible_datetime(e, true) {
+                if now > dt {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
+
+pub fn parse_flexible_datetime(raw: &str, end_of_day: bool) -> Option<chrono::NaiveDateTime> {
+    let s = raw.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(s) {
+        return Some(dt.with_timezone(&chrono::Local).naive_local());
+    }
+    for fmt in ["%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"] {
+        if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(s, fmt) {
+            return Some(dt);
+        }
+    }
+    if let Ok(d) = chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d") {
+        return if end_of_day {
+            d.and_hms_opt(23, 59, 59)
+        } else {
+            d.and_hms_opt(0, 0, 0)
+        };
+    }
+    None
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Subject {
     pub id: String,
@@ -239,10 +333,19 @@ pub struct ScheduleOverride {
     pub id: String,
     pub class_id: String,
     pub override_date: String, // YYYY-MM-DD
-    pub time_slot_id: String,
-    pub override_type: String, // replace_subject | cancel | special_event
+    pub time_slot_id: String,  // specific slot_id OR "__all__" for full-day holiday
+    pub override_type: String, // replace_subject | cancel | holiday | special_event
     pub subject_id: Option<String>,
     pub note: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TimetableBundle {
+    pub term_start_date: String,
+    pub subjects: Vec<Subject>,
+    pub time_slots: Vec<TimeSlot>,
+    pub entries: Vec<TimetableEntry>,
+    pub overrides: Vec<ScheduleOverride>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

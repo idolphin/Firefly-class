@@ -1,19 +1,25 @@
 import type {
   Announcement,
   AutomationRule,
+  ClassInfo,
   CommandResult,
+  Countdown,
   DashboardPayload,
   DiagnosticsResponse,
+  DisplayConfig,
   GroupInfo,
+  MonitorDescriptor,
+  ScheduleOverride,
   SecurityStatus,
   StudentInfo,
+  Subject,
+  TimeSlot,
+  TimetableBundle,
 } from './types';
 
 const TOKEN_STORAGE_KEY = 'firefly_class_device_token';
 
 export function getApiOrigin(): string {
-  // When running inside Tauri production webview (tauri://localhost or http://tauri.localhost),
-  // talk directly to the embedded local server on 127.0.0.1:47820.
   if (
     window.location.protocol === 'tauri:' ||
     window.location.hostname === 'tauri.localhost'
@@ -91,6 +97,17 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   return json as T;
 }
 
+async function apiFetchText(path: string): Promise<string> {
+  const token = getSavedToken();
+  const headers = new Headers();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  const res = await fetch(`${getApiOrigin()}${path}`, { headers });
+  if (!res.ok) {
+    throw new ApiError(res.status, `导出失败 (${res.status})`);
+  }
+  return res.text();
+}
+
 export function makeCommandId(prefix = 'cmd'): string {
   const rand = Math.random().toString(36).slice(2, 10);
   return `${prefix}-${Date.now()}-${rand}`;
@@ -98,24 +115,143 @@ export function makeCommandId(prefix = 'cmd'): string {
 
 export const api = {
   getDashboard: () => apiFetch<DashboardPayload>('/api/dashboard'),
+  updateClass: (body: { name: string; grade: string; academic_year: string; motto: string }) =>
+    apiFetch<ClassInfo>('/api/class', { method: 'PATCH', body: JSON.stringify(body) }),
+
+  // Display config & monitors
+  getDisplayConfig: () => apiFetch<DisplayConfig>('/api/display/config'),
+  updateDisplayConfig: (config: DisplayConfig) =>
+    apiFetch<{ config: DisplayConfig; monitor_note: string }>('/api/display/config', {
+      method: 'PUT',
+      body: JSON.stringify(config),
+    }),
+  listMonitors: () => apiFetch<MonitorDescriptor[]>('/api/display/monitors'),
+
+  // Students & Groups
   getStudents: () => apiFetch<StudentInfo[]>('/api/students'),
+  createStudent: (body: { student_no: string; name: string; gender: string; group_id?: string | null }) =>
+    apiFetch<StudentInfo>('/api/students', { method: 'POST', body: JSON.stringify(body) }),
+  updateStudent: (
+    id: string,
+    body: { student_no: string; name: string; gender: string; group_id?: string | null; active: boolean },
+  ) => apiFetch<{ ok: boolean }>(`/api/students/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  importStudentsCsv: (csv: string) =>
+    apiFetch<{ created: number; updated: number }>('/api/students/import-csv', {
+      method: 'POST',
+      body: JSON.stringify({ csv }),
+    }),
+  exportStudentsCsv: () => apiFetchText('/api/students/export-csv'),
+
   getGroups: () => apiFetch<GroupInfo[]>('/api/groups'),
+  createGroup: (body: { name: string; color: string }) =>
+    apiFetch<GroupInfo>('/api/groups', { method: 'POST', body: JSON.stringify(body) }),
+  updateGroup: (id: string, body: { name: string; color: string; sort_order?: number }) =>
+    apiFetch<{ ok: boolean }>(`/api/groups/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteGroup: (id: string) => apiFetch<{ ok: boolean }>(`/api/groups/${id}`, { method: 'DELETE' }),
+
+  // Timetable, Subjects, Time Slots, Overrides & IO
+  getTimetable: () => apiFetch<TimetableBundle>('/api/timetable'),
+  setTermStartDate: (term_start_date: string) =>
+    apiFetch<{ term_start_date: string }>('/api/timetable/term-start', {
+      method: 'PUT',
+      body: JSON.stringify({ term_start_date }),
+    }),
+  upsertSubject: (body: { id?: string; name: string; short_name: string; color: string; prep_note: string }) =>
+    apiFetch<Subject>('/api/subjects', { method: 'POST', body: JSON.stringify(body) }),
+  deleteSubject: (id: string) => apiFetch<{ ok: boolean }>(`/api/subjects/${id}`, { method: 'DELETE' }),
+  upsertTimeSlot: (body: {
+    id?: string;
+    name: string;
+    slot_type: string;
+    start_time: string;
+    end_time: string;
+    sort_order: number;
+  }) => apiFetch<TimeSlot>('/api/time-slots', { method: 'POST', body: JSON.stringify(body) }),
+  deleteTimeSlot: (id: string) => apiFetch<{ ok: boolean }>(`/api/time-slots/${id}`, { method: 'DELETE' }),
+  upsertTimetableCell: (body: {
+    weekday: number;
+    week_parity: string;
+    time_slot_id: string;
+    subject_id: string | null;
+    room?: string;
+  }) => apiFetch<{ ok: boolean }>('/api/timetable/cell', { method: 'PUT', body: JSON.stringify(body) }),
+  createOverride: (body: {
+    override_date: string;
+    time_slot_id: string;
+    override_type: string;
+    subject_id?: string | null;
+    note: string;
+  }) => apiFetch<ScheduleOverride>('/api/schedule-overrides', { method: 'POST', body: JSON.stringify(body) }),
+  deleteOverride: (id: string) => apiFetch<{ ok: boolean }>(`/api/schedule-overrides/${id}`, { method: 'DELETE' }),
+  exportTimetableJson: () => apiFetch<TimetableBundle>('/api/timetable/export-json'),
+  importTimetableJson: (bundle: TimetableBundle) =>
+    apiFetch<{ ok: boolean; entries: number }>('/api/timetable/import-json', {
+      method: 'POST',
+      body: JSON.stringify(bundle),
+    }),
+  exportTimetableCsv: () => apiFetchText('/api/timetable/export-csv'),
+  importTimetableCsv: (csv: string) =>
+    apiFetch<{ imported: number }>('/api/timetable/import-csv', {
+      method: 'POST',
+      body: JSON.stringify({ csv }),
+    }),
+
+  // Announcements
   getAnnouncements: () => apiFetch<Announcement[]>('/api/announcements'),
   createAnnouncement: (body: {
     title: string;
     content: string;
     status: string;
     is_pinned: boolean;
+    starts_at?: string | null;
+    expires_at?: string | null;
   }) =>
     apiFetch<Announcement>('/api/announcements', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  updateAnnouncement: (id: string, body: { status: string; is_pinned?: boolean }) =>
+  updateAnnouncement: (
+    id: string,
+    body: {
+      title?: string;
+      content?: string;
+      status?: string;
+      is_pinned?: boolean;
+      starts_at?: string | null;
+      expires_at?: string | null;
+    },
+  ) =>
     apiFetch<{ ok: boolean }>(`/api/announcements/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     }),
+  deleteAnnouncement: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/announcements/${id}`, { method: 'DELETE' }),
+
+  // Countdowns
+  getCountdowns: () => apiFetch<Countdown[]>('/api/countdowns'),
+  createCountdown: (body: {
+    title: string;
+    target_date: string;
+    color: string;
+    priority: number;
+    is_featured: boolean;
+  }) => apiFetch<Countdown>('/api/countdowns', { method: 'POST', body: JSON.stringify(body) }),
+  updateCountdown: (
+    id: string,
+    body: {
+      title: string;
+      target_date: string;
+      color: string;
+      priority: number;
+      is_featured: boolean;
+      archived: boolean;
+    },
+  ) => apiFetch<{ ok: boolean }>(`/api/countdowns/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  deleteCountdown: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/countdowns/${id}`, { method: 'DELETE' }),
+
+  // Rewards, Automation, Commands, Security, Diagnostics
   grantReward: (body: {
     target_type: 'student' | 'group';
     student_id?: string;

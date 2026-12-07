@@ -26,12 +26,29 @@ const mockDashboard: DashboardPayload = {
     tts_speaking: false,
     tts_current_text: null,
     font_scale: 1.0,
-    updated_at: '2026-12-01T01:00:00Z',
+    display_config: {
+      theme: 'firefly_warm',
+      layout: 'standard',
+      font_scale: 1.0,
+      target_display: 'primary',
+      show_announcements: true,
+      show_timetable: true,
+      show_current_next: true,
+      show_assignments: true,
+      show_countdowns: true,
+      show_rewards: true,
+      show_motto: true,
+    },
+    updated_at: '2026-12-07T01:00:00Z',
   },
   schedule: {
-    date: '2026-12-01',
-    weekday: 2,
-    weekday_label: '星期二',
+    date: '2026-12-07',
+    weekday: 1,
+    weekday_label: '星期一',
+    week_number: 15,
+    week_parity: 'odd',
+    week_parity_label: '单周',
+    holiday_note: null,
     phase: 'in_class',
     phase_label: '上课中',
     current_period: {
@@ -45,6 +62,7 @@ const mockDashboard: DashboardPayload = {
       color: '#d97706',
       prep_note: '请拿出语文课本',
       is_overridden: false,
+      override_note: null,
       status: 'current',
     },
     next_period: {
@@ -58,6 +76,7 @@ const mockDashboard: DashboardPayload = {
       color: '#2563eb',
       prep_note: '请准备数学书和直尺',
       is_overridden: false,
+      override_note: null,
       status: 'upcoming',
     },
     minutes_until_next: 35,
@@ -73,7 +92,7 @@ const mockDashboard: DashboardPayload = {
       is_pinned: true,
       starts_at: null,
       expires_at: null,
-      updated_at: '2026-12-01T01:00:00Z',
+      updated_at: '2026-12-07T01:00:00Z',
     },
   ],
   countdowns: [
@@ -96,7 +115,7 @@ const mockDashboard: DashboardPayload = {
       subject_name: '语文',
       title: '《观潮》生字词摘抄',
       description: '工整抄写重点词语两遍',
-      assign_date: '2026-12-01',
+      assign_date: '2026-12-07',
       due_at: '明日 08:20',
       submitted_count: 36,
       total_students: 44,
@@ -105,15 +124,16 @@ const mockDashboard: DashboardPayload = {
   recent_rewards: [],
   weekly_flower_total: 12,
   student_count: 44,
-  server_time: '2026-12-01T01:00:00Z',
+  server_time: '2026-12-07T01:00:00Z',
 };
 
-describe('Student Screen privacy & display modes', () => {
+describe('Student Screen privacy, display modes & Phase 1 configuration', () => {
   it('renders Today Board without exposing missing homework counts or student names', () => {
-    render(<ScreenView dashboard={mockDashboard} now={new Date('2026-12-01T08:45:00')} connection="connected" />);
+    render(<ScreenView dashboard={mockDashboard} now={new Date('2026-12-07T08:45:00')} connection="connected" />);
     expect(screen.getByText('四年级（1）班')).toBeInTheDocument();
     expect(screen.getByText('今日大课间温馨提醒')).toBeInTheDocument();
     expect(screen.getByText('《观潮》生字词摘抄')).toBeInTheDocument();
+    expect(screen.getByText(/第 15 周 · 单周/)).toBeInTheDocument();
     expect(screen.queryByText(/36\/44/)).not.toBeInTheDocument();
     expect(screen.queryByText(/未交/)).not.toBeInTheDocument();
   });
@@ -137,8 +157,34 @@ describe('Student Screen privacy & display modes', () => {
         },
       },
     };
-    render(<ScreenView dashboard={dictDash} now={new Date('2026-12-01T08:45:00')} connection="connected" />);
+    render(<ScreenView dashboard={dictDash} now={new Date('2026-12-07T08:45:00')} connection="connected" />);
     expect(screen.getByText(/第 2/)).toBeInTheDocument();
     expect(screen.queryByText('奇观')).not.toBeInTheDocument();
+  });
+
+  it('respects module visibility switches, compact layout, and dark theme', () => {
+    const customDash: DashboardPayload = {
+      ...mockDashboard,
+      screen_state: {
+        ...mockDashboard.screen_state,
+        display_config: {
+          ...mockDashboard.screen_state.display_config,
+          theme: 'evening_dark',
+          layout: 'compact',
+          show_rewards: false,
+          show_countdowns: false,
+          show_motto: false,
+        },
+      },
+    };
+    const { container } = render(
+      <ScreenView dashboard={customDash} now={new Date('2026-12-07T08:45:00')} connection="connected" />,
+    );
+    const root = container.firstElementChild;
+    expect(root?.getAttribute('data-theme')).toBe('evening_dark');
+    expect(root?.getAttribute('data-layout')).toBe('compact');
+    expect(screen.queryByText('近期表扬与小组成果')).not.toBeInTheDocument();
+    expect(screen.queryByText('班级倒数日')).not.toBeInTheDocument();
+    expect(screen.queryByText('微光成炬，向阳生长')).not.toBeInTheDocument();
   });
 });

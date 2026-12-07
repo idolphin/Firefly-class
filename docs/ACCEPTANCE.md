@@ -43,7 +43,8 @@
 1. `apps/desktop/tauri.conf.json` 已配置 NSIS 安装包目标：
    - 简体中文安装界面（`languages: ["SimpChinese", "English"]`）
    - 当前用户安装模式（`installMode: "currentUser"`，无需管理员修改教室系统组件）
-   - WebView2 运行环境检测与内嵌引导（`webviewInstallMode: { type: "embedBootstrapper" }`）
+   - WebView2 运行环境检测与内嵌引导（`webviewInstallMode: { type: "embedBootstrapper" }`）。目标机缺少运行时时，引导程序需要联网下载。
+   - 安装包和便携 ZIP 均包含 `web-dist/`。便携版需完整解压，单独移动 EXE 会丢失教师后台和手机端页面的资源。便携版使用目标机已有的 WebView2 运行时。
    - 升级安装默认保留 `%LOCALAPPDATA%\com.firefly.class\` 下的数据库与附件
 2. `.github/workflows/windows-build.yml` 已就绪：推送 Tag 或手动触发即可在官方 `windows-latest` Runner 上生成：
    - `Firefly-Class-Windows-x64-Setup.exe`
@@ -61,6 +62,7 @@
 > 目标机参考：Intel Core i3-6100 · 8GB RAM · 已授权 Windows 10 x64 · 希沃白板 + PowerPoint
 
 - [ ] **安装与环境**：运行 `Firefly-Class-Windows-x64-Setup.exe`，验证未装 WebView2 时的检查/引导提示，确认不修改防火墙或系统策略。
+- [ ] **打包资源**：在无源码的目录启动安装版和完整解压的便携版，分别打开 `/admin` 与 `/mobile`，确认页面能显示且 JS、CSS 资源加载成功。
 - [ ] **开机自启与托盘**：重启登录教师账号后自动运行进入系统托盘；点击主窗口右上角“×”进入托盘不退出后台；二次双击桌面图标仅唤醒原实例（单实例生效）。
 - [ ] **希沃与 PowerPoint 全屏避让**：
   - 打开 PowerPoint 全屏放映（`F5`），触发定时自动弹出规则 → 必须返回 `deferred_by_fullscreen` 且不遮挡 PPT。
@@ -82,3 +84,28 @@
 - 教师管理后台总控（1366×768）：`docs/screenshots/admin_overview.png`
 - 手机配对一次性二维码与安全设置：`docs/screenshots/admin_security_qr.png`
 - 手机遥控端与服务端真实回执（390×844）：`docs/screenshots/mobile_remote.png`
+
+
+---
+
+## 6. Phase 1 验收与测试报告（2026-12-07）
+
+### 自动化与端到端实测汇总
+
+| 测试套件 | 执行命令 | 结果 | 覆盖重点 |
+| --- | --- | --- | --- |
+| **前端构建与类型检查** | `npm run build:web` | ✅ 通过（0 报错，989ms） | TS 严格模式 + Vite 生产包（JS 127.5KB gzip / CSS 7.3KB gzip） |
+| **前端单元测试** | `npm run test:web` | ✅ 3/3 通过 | 学生大屏隐私隔离、听写隐答案、模块开关/深色主题/1366×768 紧凑布局 |
+| **Rust 工作区与桌面构建** | `cargo build --workspace` | ✅ 通过（0 告警，2.06s） | 含 Tauri 2 多显示器枚举与移动桥接 |
+| **Rust 单元测试** | `cargo test --workspace` | ✅ 7/7 通过 | 单双周与节假日调度、通知有效时间窗、学生改名换组保历史、倒数日自动归档、课表 CSV 读写 |
+| **数据库迁移备份实测** | 启动新版 `firefly-server` | ✅ 已触发备份 | 自动生成 `.firefly-data/firefly_class.db.bak.20261207045743` 后无损升级至 schema v2 |
+| **端到端集成验证** | `phase0_verify.mjs` + `phase1_verify.mjs` | ✅ 8/8 + 6/6 全通过 | 全部 Phase 0 回归 + Phase 1 名单/课表/单双周/调课/通知/倒数日/大屏配置全流程 |
+| **浏览器 1366×768 实测** | `/screen` + `/admin` 四大模块 | ✅ 0 控制台报错 | 紧凑布局精确契合 1366×768 一屏无滚动；课表网格、44人名单、外观配置均完整呈现 |
+
+### Phase 1 新增截图索引
+- 1366×768 一屏紧凑版今日看板（含单双周标识）：`docs/screenshots/phase1_screen_compact_1366.png`
+- 周课表网格与单双周管理：`docs/screenshots/phase1_admin_timetable.png`
+- 44人学生名单、小组与 CSV 导入导出：`docs/screenshots/phase1_admin_roster.png`
+- 学生大屏外观、主题、布局与显示器配置：`docs/screenshots/phase1_admin_display.png`
+
+> 注：多显示器物理移动（扩展投影大屏切换）已在 `apps/desktop/src/lib.rs` 完成 Tauri 2 实现并通过编译，真实 Windows 双屏（主控台 + 教室扩展大屏）仍归入 Windows 实机验收项待 Phase 5 实测确认。

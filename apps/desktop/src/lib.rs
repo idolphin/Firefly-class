@@ -1,12 +1,12 @@
 use chrono::Utc;
-use firefly_core::{CommandRequest, CommandStatus, ControlAction, DisplayMode};
+use firefly_core::{CommandRequest, CommandStatus, ControlAction, DisplayMode, MonitorDescriptor};
 use firefly_server::{start_server, AppEngine, WindowApplyOutcome, WindowBridge, DEFAULT_PORT};
 use firefly_storage::Storage;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, Size, WindowEvent};
+use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, Size, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartManagerExt};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use uuid::Uuid;
@@ -107,6 +107,73 @@ impl WindowBridge for TauriWindowBridge {
         }
         Ok(self.app.autolaunch().is_enabled().unwrap_or(enabled))
     }
+
+    fn list_monitors(&self) -> Vec<MonitorDescriptor> {
+        let Some(win) = self.app.get_webview_window("screen") else {
+            return vec![];
+        };
+        let primary_name = win
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .and_then(|m| m.name().cloned());
+        let Ok(monitors) = win.available_monitors() else {
+            return vec![];
+        };
+        monitors
+            .into_iter()
+            .enumerate()
+            .map(|(idx, m)| {
+                let name = m
+                    .name()
+                    .cloned()
+                    .unwrap_or_else(|| format!("显示器 {}", idx + 1));
+                let is_primary = primary_name.as_deref() == Some(name.as_str()) || idx == 0;
+                MonitorDescriptor {
+                    id: if is_primary {
+                        "primary".to_string()
+                    } else {
+                        format!("monitor:{}", idx)
+                    },
+                    name,
+                    width: m.size().width,
+                    height: m.size().height,
+                    is_primary,
+                }
+            })
+            .collect()
+    }
+
+    fn apply_target_display(&self, target_display: &str) -> String {
+        let Some(win) = self.app.get_webview_window("screen") else {
+            return "未找到桌面窗口".to_string();
+        };
+        let target_mon = if target_display == "primary" {
+            win.primary_monitor().ok().flatten()
+        } else if let Some(idx_str) = target_display.strip_prefix("monitor:") {
+            idx_str
+                .parse::<usize>()
+                .ok()
+                .and_then(|idx| win.available_monitors().ok().and_then(|mut list| if idx < list.len() { Some(list.remove(idx)) } else { None }))
+        } else {
+            win.primary_monitor().ok().flatten()
+        };
+
+        if let Some(mon) = target_mon {
+            let pos = mon.position();
+            let _ = win.set_position(tauri::Position::Physical(PhysicalPosition::new(
+                pos.x + 24,
+                pos.y + 24,
+            )));
+            let label = mon
+                .name()
+                .cloned()
+                .unwrap_or_else(|| target_display.to_string());
+            format!("已移动大屏窗口至显示器 {} ({}×{})", label, mon.size().width, mon.size().height)
+        } else {
+            format!("已保存目标显示器 {}（当前未检测到该外接屏幕，保持主屏）", target_display)
+        }
+    }
 }
 
 fn open_url_in_default_browser(url: &str) {
@@ -135,11 +202,17 @@ fn resolve_data_dir(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from(".firefly-data"))
 }
 
-fn resolve_web_dist() -> Option<PathBuf> {
+fn resolve_web_dist(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(p) = std::env::var("FIREFLY_WEB_DIR") {
         let pb = PathBuf::from(p);
         if pb.join("index.html").exists() {
             return Some(pb);
+        }
+    }
+    if let Ok(resource_dir) = app.path().resource_dir() {
+        let web_dir = resource_dir.join("web-dist");
+        if web_dir.join("index.html").is_file() {
+            return Some(web_dir);
         }
     }
     for candidate in [
@@ -192,7 +265,7 @@ pub fn run() {
 
             // Start embedded local Axum HTTP + WebSocket server inside the same process
             let server_engine = engine.clone();
-            let web_dir = resolve_web_dist();
+            let web_dir = resolve_web_dist(&handle);
             tauri::async_runtime::spawn(async move {
                 if let Err(e) = start_server(server_engine, port, web_dir).await {
                     tracing::error!("Embedded HTTP/WS server failed: {}", e);

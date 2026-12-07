@@ -1,5 +1,7 @@
 export type DisplayMode = 'today_board' | 'floating_bar' | 'activity' | 'hidden';
 export type ActivityType = 'dictation' | 'reading' | 'recitation';
+export type ScreenTheme = 'firefly_warm' | 'classroom_high_contrast' | 'evening_dark';
+export type ScreenLayout = 'standard' | 'compact';
 export type CommandStatus =
   | 'applied'
   | 'shown_without_focus'
@@ -8,6 +10,28 @@ export type CommandStatus =
   | 'expired'
   | 'duplicate'
   | 'error';
+
+export interface DisplayConfig {
+  theme: ScreenTheme | string;
+  layout: ScreenLayout | string;
+  font_scale: number;
+  target_display: string;
+  show_announcements: boolean;
+  show_timetable: boolean;
+  show_current_next: boolean;
+  show_assignments: boolean;
+  show_countdowns: boolean;
+  show_rewards: boolean;
+  show_motto: boolean;
+}
+
+export interface MonitorDescriptor {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  is_primary: boolean;
+}
 
 export interface ActiveActivity {
   activity_type: ActivityType;
@@ -36,6 +60,7 @@ export interface ScreenState {
   tts_speaking: boolean;
   tts_current_text: string | null;
   font_scale: number;
+  display_config: DisplayConfig;
   updated_at: string;
 }
 
@@ -45,6 +70,53 @@ export interface ClassInfo {
   grade: string;
   academic_year: string;
   motto: string;
+}
+
+export interface Subject {
+  id: string;
+  class_id: string;
+  name: string;
+  short_name: string;
+  color: string;
+  prep_note: string;
+}
+
+export interface TimeSlot {
+  id: string;
+  class_id: string;
+  name: string;
+  slot_type: string;
+  start_time: string;
+  end_time: string;
+  sort_order: number;
+}
+
+export interface TimetableEntry {
+  id: string;
+  class_id: string;
+  weekday: number;
+  week_parity: 'all' | 'odd' | 'even' | string;
+  time_slot_id: string;
+  subject_id: string;
+  room: string;
+}
+
+export interface ScheduleOverride {
+  id: string;
+  class_id: string;
+  override_date: string;
+  time_slot_id: string;
+  override_type: 'replace_subject' | 'cancel' | 'holiday' | 'special_event' | string;
+  subject_id: string | null;
+  note: string;
+}
+
+export interface TimetableBundle {
+  term_start_date: string;
+  subjects: Subject[];
+  time_slots: TimeSlot[];
+  entries: TimetableEntry[];
+  overrides: ScheduleOverride[];
 }
 
 export interface ResolvedPeriod {
@@ -58,6 +130,7 @@ export interface ResolvedPeriod {
   color: string;
   prep_note: string;
   is_overridden: boolean;
+  override_note: string | null;
   status: 'past' | 'current' | 'upcoming' | string;
 }
 
@@ -65,7 +138,11 @@ export interface ScheduleSnapshot {
   date: string;
   weekday: number;
   weekday_label: string;
-  phase: 'before_school' | 'in_class' | 'break' | 'after_school' | 'weekend';
+  week_number: number;
+  week_parity: 'odd' | 'even' | string;
+  week_parity_label: string;
+  holiday_note: string | null;
+  phase: 'before_school' | 'in_class' | 'break' | 'after_school' | 'weekend' | 'holiday';
   phase_label: string;
   current_period: ResolvedPeriod | null;
   next_period: ResolvedPeriod | null;

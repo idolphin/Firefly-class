@@ -124,6 +124,10 @@ mod tests {
             date: "2026-12-01".into(),
             weekday: 2,
             weekday_label: "星期二".into(),
+            week_number: 1,
+            week_parity: "odd".into(),
+            week_parity_label: "单周".into(),
+            holiday_note: None,
             phase: DayPhase::BeforeSchool,
             phase_label: "课前准备".into(),
             current_period: None,
@@ -140,6 +144,7 @@ mod tests {
                 color: "#d97706".into(),
                 prep_note: "".into(),
                 is_overridden: false,
+                override_note: None,
                 status: "upcoming".into(),
             }],
         };

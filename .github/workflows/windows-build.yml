@@ -35,17 +35,30 @@ jobs:
           cargo test --workspace
 
       - name: Build Tauri Windows NSIS installer
-        run: npx tauri build --target x86_64-pc-windows-msvc --bundles nsis
-        working-directory: apps/desktop
+        run: npm run desktop:build -- --target x86_64-pc-windows-msvc --bundles nsis
 
       - name: Package portable zip and SHA256 checksums
         shell: pwsh
         run: |
+          $output = "target/x86_64-pc-windows-msvc/release"
+          $portable = Join-Path $env:RUNNER_TEMP "firefly-class-portable"
+          $web = Join-Path $output "web-dist"
+          if (!(Test-Path (Join-Path $web "index.html") -PathType Leaf) -or
+              !(Get-ChildItem (Join-Path $web "assets") -Filter "*.js" -File)) {
+            throw "Built web resources are missing from the desktop release."
+          }
           New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
-          $nsis = Get-ChildItem -Path target/x86_64-pc-windows-msvc/release/bundle/nsis -Filter "*-setup.exe" | Select-Object -First 1
-          Copy-Item $nsis.FullName "release-artifacts/Firefly-Class-Windows-x64-Setup.exe"
-          Compress-Archive -Path "target/x86_64-pc-windows-msvc/release/firefly-class-desktop.exe" -DestinationPath "release-artifacts/Firefly-Class-Windows-x64-Portable.zip" -Force
-          Get-FileHash release-artifacts/* -Algorithm SHA256 | Format-Table -AutoSize | Out-File -Encoding utf8 release-artifacts/SHA256SUMS.txt
+          New-Item -ItemType Directory -Force -Path $portable | Out-Null
+          $nsis = Get-ChildItem -Path "$output/bundle/nsis" -Filter "*-setup.exe" -File | Select-Object -First 1
+          $installer = "release-artifacts/Firefly-Class-Windows-x64-Setup.exe"
+          $archive = "release-artifacts/Firefly-Class-Windows-x64-Portable.zip"
+          Copy-Item $nsis.FullName $installer
+          Copy-Item "$output/firefly-class-desktop.exe" $portable
+          Copy-Item $web $portable -Recurse
+          Compress-Archive -Path "$portable/*" -DestinationPath $archive -Force
+          Get-FileHash -LiteralPath $installer, $archive -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
+            Set-Content -Encoding ascii release-artifacts/SHA256SUMS.txt
 
       - name: Upload Windows Release Artifacts
         uses: actions/upload-artifact@v4

@@ -3,20 +3,23 @@ import {
   Activity,
   Bell,
   BookOpen,
+  Calendar,
+  CalendarClock,
   Database,
+  Edit3,
   ExternalLink,
   Eye,
   EyeOff,
-  Flower2,
   LayoutDashboard,
   LayoutPanelTop,
   Megaphone,
+  Monitor,
   Moon,
+  Pin,
   Play,
   QrCode,
   RefreshCw,
   Shield,
-  Sliders,
   Square,
   Trash2,
   Users,
@@ -24,6 +27,10 @@ import {
 } from 'lucide-react';
 import { api } from '../api';
 import { BrandLogo, QrCodeSvg } from '../components/BrandLogo';
+import { CountdownManager } from '../components/admin/CountdownManager';
+import { DisplaySettingsManager } from '../components/admin/DisplaySettingsManager';
+import { RosterManager } from '../components/admin/RosterManager';
+import { TimetableManager } from '../components/admin/TimetableManager';
 import { useClassroomSync } from '../hooks/useClassroomSync';
 import type {
   Announcement,
@@ -35,7 +42,16 @@ import type {
   StudentInfo,
 } from '../types';
 
-type AdminTab = 'overview' | 'announcements' | 'students' | 'automation' | 'security' | 'diagnostics';
+type AdminTab =
+  | 'overview'
+  | 'announcements'
+  | 'timetable'
+  | 'students'
+  | 'countdowns'
+  | 'display'
+  | 'automation'
+  | 'security'
+  | 'diagnostics';
 
 export function AdminPage() {
   const { dashboard, connection, errorMessage, refresh } = useClassroomSync();
@@ -49,13 +65,16 @@ export function AdminPage() {
   const [lastResult, setLastResult] = useState<CommandResult | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
-  // Form states
+  // Announcement full-lifecycle form
+  const [editAnnId, setEditAnnId] = useState<string | null>(null);
   const [annTitle, setAnnTitle] = useState('');
   const [annContent, setAnnContent] = useState('');
   const [annPinned, setAnnPinned] = useState(true);
+  const [annStartsAt, setAnnStartsAt] = useState('');
+  const [annExpiresAt, setAnnExpiresAt] = useState('');
+  const [annFilter, setAnnFilter] = useState<'all' | 'published' | 'draft' | 'recalled'>('all');
+
   const [speakText, setSpeakText] = useState('同学们好，现在进入课前准备时间，请拿出语文课本和练习本。');
-  const [studentQuery, setStudentQuery] = useState('');
-  const [selectedGroupFilter, setSelectedGroupFilter] = useState('all');
 
   async function loadTeacherData() {
     try {
@@ -78,6 +97,11 @@ export function AdminPage() {
     }
   }
 
+  async function refreshAll() {
+    await refresh();
+    await loadTeacherData();
+  }
+
   useEffect(() => {
     if (dashboard) {
       loadTeacherData();
@@ -96,31 +120,70 @@ export function AdminPage() {
     }
   }
 
+  function resetAnnForm() {
+    setEditAnnId(null);
+    setAnnTitle('');
+    setAnnContent('');
+    setAnnPinned(true);
+    setAnnStartsAt('');
+    setAnnExpiresAt('');
+  }
+
+  function startEditAnn(a: Announcement) {
+    setEditAnnId(a.id);
+    setAnnTitle(a.title);
+    setAnnContent(a.content);
+    setAnnPinned(a.is_pinned);
+    setAnnStartsAt(a.starts_at ?? '');
+    setAnnExpiresAt(a.expires_at ?? '');
+  }
+
   async function handleSaveAnnouncement(status: 'draft' | 'published') {
     if (!annTitle.trim() || !annContent.trim()) {
       setToast('请填写通知标题与正文');
       return;
     }
     try {
-      await api.createAnnouncement({
-        title: annTitle,
-        content: annContent,
-        status,
-        is_pinned: annPinned,
-      });
-      setAnnTitle('');
-      setAnnContent('');
-      setToast(
-        status === 'draft'
-          ? '已保存为草稿（不会影响当前教室大屏）'
-          : '通知已保存并发布（如需抢占大屏请另行点击「立即上屏」）',
-      );
-      await loadTeacherData();
-      await refresh();
+      if (editAnnId) {
+        await api.updateAnnouncement(editAnnId, {
+          title: annTitle,
+          content: annContent,
+          status,
+          is_pinned: annPinned,
+          starts_at: annStartsAt.trim() || null,
+          expires_at: annExpiresAt.trim() || null,
+        });
+        setToast(
+          status === 'draft'
+            ? '通知已更新并保存为草稿（不打扰当前大屏）'
+            : '通知已更新并发布（如需抢占大屏请点击「立即上屏」）',
+        );
+      } else {
+        await api.createAnnouncement({
+          title: annTitle,
+          content: annContent,
+          status,
+          is_pinned: annPinned,
+          starts_at: annStartsAt.trim() || null,
+          expires_at: annExpiresAt.trim() || null,
+        });
+        setToast(
+          status === 'draft'
+            ? '已保存为草稿（不会影响当前教室大屏）'
+            : '通知已保存并发布到通知列表（如需抢占大屏请另行点击「立即上屏」）',
+        );
+      }
+      resetAnnForm();
+      await refreshAll();
     } catch (e) {
       setToast(e instanceof Error ? e.message : '保存失败');
     }
   }
+
+  const filteredAnnouncements = useMemo(() => {
+    if (annFilter === 'all') return announcements;
+    return announcements.filter((a) => a.status === annFilter);
+  }, [announcements, annFilter]);
 
   async function handleToggleRemote(enabled: boolean) {
     try {
@@ -151,14 +214,6 @@ export function AdminPage() {
     }
   }
 
-  const filteredStudents = useMemo(() => {
-    return students.filter((s) => {
-      if (selectedGroupFilter !== 'all' && s.group_id !== selectedGroupFilter) return false;
-      if (!studentQuery.trim()) return true;
-      return s.name.includes(studentQuery.trim()) || s.student_no.includes(studentQuery.trim());
-    });
-  }, [students, studentQuery, selectedGroupFilter]);
-
   if (!dashboard) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center p-8 text-center">
@@ -171,10 +226,17 @@ export function AdminPage() {
     );
   }
 
+  const activeStudentsCount = students.length
+    ? students.filter((s) => s.active).length
+    : dashboard.student_count;
+
   const navItems: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
-    { id: 'overview', label: '大屏总控与课表', icon: LayoutDashboard },
-    { id: 'announcements', label: '班级通知（草稿/上屏分离）', icon: Bell },
-    { id: 'students', label: `学生名单与红花 (${students.length || dashboard.student_count}人)`, icon: Users },
+    { id: 'overview', label: '大屏总控', icon: LayoutDashboard },
+    { id: 'students', label: `学生名单与小组 (${activeStudentsCount}人)`, icon: Users },
+    { id: 'timetable', label: '课程表与作息调课', icon: Calendar },
+    { id: 'announcements', label: '班级通知管理', icon: Bell },
+    { id: 'countdowns', label: '多倒数日管理', icon: CalendarClock },
+    { id: 'display', label: '大屏外观与显示器', icon: Monitor },
     { id: 'automation', label: '自动化与全屏避让', icon: Zap },
     { id: 'security', label: '手机配对与网络安全', icon: Shield },
     { id: 'diagnostics', label: '语音诊断、备份与日志', icon: Activity },
@@ -195,11 +257,12 @@ export function AdminPage() {
         <div className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
           <div className="font-bold">{dashboard.class_info.name} · 教师后台</div>
           <div className="mt-0.5 text-amber-700">
-            实时连接：{connection === 'connected' ? 'WebSocket 在线' : connection}
+            第 {dashboard.schedule.week_number} 周（{dashboard.schedule.week_parity_label}）·{' '}
+            {connection === 'connected' ? '在线' : connection}
           </div>
         </div>
 
-        <nav className="mt-5 flex-1 space-y-1">
+        <nav className="mt-4 flex-1 space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -207,7 +270,7 @@ export function AdminPage() {
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm font-semibold transition ${
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold transition ${
                   active
                     ? 'bg-amber-600 text-white shadow-sm'
                     : 'text-stone-700 hover:bg-amber-50 hover:text-stone-900'
@@ -220,7 +283,7 @@ export function AdminPage() {
           })}
         </nav>
 
-        <div className="mt-4 space-y-2 border-t border-stone-200 pt-4 text-xs">
+        <div className="mt-3 space-y-1.5 border-t border-stone-200 pt-3 text-xs">
           <a
             href="/screen"
             target="_blank"
@@ -243,18 +306,18 @@ export function AdminPage() {
       </aside>
 
       {/* Main Content */}
-      <main className="flex-1 overflow-y-auto p-6 md:p-8">
+      <main className="flex-1 overflow-y-auto p-6 md:p-7">
         {/* Top Feedback Bar */}
         {(toast || lastResult) && (
-          <div className="mb-5 space-y-2">
+          <div className="mb-4 space-y-2">
             {toast && (
-              <div className="rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900">
+              <div className="rounded-2xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-medium text-teal-900">
                 {toast}
               </div>
             )}
             {lastResult && (
               <div
-                className={`rounded-2xl border px-4 py-3 text-sm ${
+                className={`rounded-2xl border px-4 py-2.5 text-sm ${
                   lastResult.status === 'applied'
                     ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
                     : lastResult.status === 'deferred_by_fullscreen' ||
@@ -270,9 +333,9 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* TAB 1: Overview & Big Screen Controls */}
+        {/* TAB 1: Overview */}
         {tab === 'overview' && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-2xl font-extrabold text-stone-900">教室大屏实时总控</h1>
@@ -281,10 +344,7 @@ export function AdminPage() {
                 </p>
               </div>
               <button
-                onClick={() => {
-                  refresh();
-                  loadTeacherData();
-                }}
+                onClick={refreshAll}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3.5 py-2 text-sm font-semibold text-stone-700"
               >
                 <RefreshCw className="h-4 w-4" />
@@ -292,7 +352,6 @@ export function AdminPage() {
               </button>
             </div>
 
-            {/* Live Screen Status & 4-Mode Buttons */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
               <div className="rounded-3xl bg-[#242a2e] p-5 text-white">
                 <div className="text-xs text-stone-400">当前大屏模式</div>
@@ -300,9 +359,13 @@ export function AdminPage() {
                   {modeLabels[dashboard.screen_state.mode]}
                 </div>
                 <div className="mt-3 space-y-1 text-xs text-stone-300">
-                  <div>作息状态：{dashboard.schedule.phase_label}</div>
                   <div>
-                    当前课程：{dashboard.schedule.current_period?.subject_name || '非上课时段'}
+                    作息状态：{dashboard.schedule.phase_label}（第 {dashboard.schedule.week_number} 周 ·{' '}
+                    {dashboard.schedule.week_parity_label}）
+                  </div>
+                  <div>
+                    主题/布局：{dashboard.screen_state.display_config.theme} /{' '}
+                    {dashboard.screen_state.display_config.layout === 'compact' ? '1366×768 紧凑' : '标准'}
                   </div>
                   <div>
                     全屏避让：
@@ -310,13 +373,13 @@ export function AdminPage() {
                       ? `模拟全屏中 (${dashboard.screen_state.simulated_fullscreen_app})`
                       : dashboard.screen_state.fullscreen_detected
                         ? `检测到全屏 (${dashboard.screen_state.foreground_app_name || '未知'})`
-                        : '正常（无全屏授课软件遮挡）'}
+                        : '正常（无全屏授课遮挡）'}
                   </div>
                 </div>
               </div>
 
               <div className="firefly-card rounded-3xl p-5 lg:col-span-2">
-                <div className="text-sm font-bold text-stone-900">大屏切换控制</div>
+                <div className="text-sm font-bold text-stone-900">大屏快捷控制</div>
                 <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
                   <button
                     onClick={() => runCmd({ type: 'show_today_board', force: true })}
@@ -351,43 +414,16 @@ export function AdminPage() {
                     {dashboard.screen_state.dnd_until ? '关闭免打扰' : '本节免打扰'}
                   </button>
                 </div>
-
-                {/* Distance readability font scale */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-stone-50 px-4 py-2.5 text-xs">
-                  <span className="flex items-center gap-1.5 font-semibold text-stone-700">
-                    <Sliders className="h-4 w-4 text-amber-600" />
-                    学生大屏字号缩放（适配 1366×768 / 1920×1080）：
-                    <strong>{Math.round((dashboard.screen_state.font_scale || 1) * 100)}%</strong>
-                  </span>
-                  <div className="flex gap-1.5">
-                    {[0.9, 1.0, 1.15, 1.3].map((v) => (
-                      <button
-                        key={v}
-                        onClick={() => runCmd({ type: 'set_font_scale', font_scale: v })}
-                        className={`rounded-lg px-2.5 py-1 font-bold ${
-                          Math.abs((dashboard.screen_state.font_scale || 1) - v) < 0.02
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-white text-stone-700'
-                        }`}
-                      >
-                        {Math.round(v * 100)}%
-                      </button>
-                    ))}
-                  </div>
-                </div>
               </div>
             </div>
 
-            {/* Loudspeaker Quick Console */}
             <div className="firefly-card rounded-3xl p-5">
               <div className="flex items-center justify-between">
                 <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
                   <Megaphone className="h-5 w-5 text-amber-600" />
-                  班级小喇叭（离线中文语音验证）
+                  班级小喇叭（离线中文语音）
                 </h2>
-                <span className="text-xs text-stone-500">
-                  默认不自动播报未经教师确认的临时消息 · 支持随时打断停止
-                </span>
+                <span className="text-xs text-stone-500">支持随时停止，不自动播报未经确认的消息</span>
               </div>
               <div className="mt-3 flex flex-col gap-3 sm:flex-row">
                 <input
@@ -414,27 +450,47 @@ export function AdminPage() {
               </div>
             </div>
 
-            {/* Today Schedule & Homework Overview */}
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
               <div className="firefly-card rounded-3xl p-5">
-                <h2 className="text-base font-bold text-stone-900">
-                  今日课程表（{dashboard.schedule.date} {dashboard.schedule.weekday_label}）
-                </h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-stone-900">
+                    今日课程表（{dashboard.schedule.date} {dashboard.schedule.weekday_label}）
+                  </h2>
+                  <button
+                    onClick={() => setTab('timetable')}
+                    className="text-xs font-bold text-amber-700 hover:underline"
+                  >
+                    编辑课表与调课 →
+                  </button>
+                </div>
                 <div className="mt-3 space-y-2">
-                  {dashboard.schedule.today_periods.map((p) => (
-                    <div
-                      key={p.time_slot_id}
-                      className="flex items-center justify-between rounded-xl bg-stone-50 px-3.5 py-2 text-sm"
-                    >
-                      <div>
-                        <span className="font-bold text-stone-900">{p.slot_name} · {p.subject_name}</span>
-                        <span className="ml-2 text-xs text-stone-500">{p.prep_note}</span>
-                      </div>
-                      <span className="font-mono text-xs text-stone-600">
-                        {p.start_time}-{p.end_time}
-                      </span>
+                  {dashboard.schedule.today_periods.length === 0 ? (
+                    <div className="rounded-xl bg-stone-50 p-4 text-xs text-stone-500">
+                      {dashboard.schedule.holiday_note || '今日无排课'}
                     </div>
-                  ))}
+                  ) : (
+                    dashboard.schedule.today_periods.map((p) => (
+                      <div
+                        key={p.time_slot_id}
+                        className="flex items-center justify-between rounded-xl bg-stone-50 px-3.5 py-2 text-sm"
+                      >
+                        <div>
+                          <span className="font-bold text-stone-900">
+                            {p.slot_name} · {p.subject_name}
+                          </span>
+                          {p.is_overridden && (
+                            <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">
+                              临时调课
+                            </span>
+                          )}
+                          <span className="ml-2 text-xs text-stone-500">{p.prep_note}</span>
+                        </div>
+                        <span className="font-mono text-xs text-stone-600">
+                          {p.start_time}-{p.end_time}
+                        </span>
+                      </div>
+                    ))
+                  )}
                 </div>
               </div>
 
@@ -447,7 +503,9 @@ export function AdminPage() {
                   {dashboard.assignments.map((a) => (
                     <div key={a.id} className="rounded-xl bg-stone-50 p-3 text-sm">
                       <div className="flex items-center justify-between font-bold text-stone-900">
-                        <span>[{a.subject_name}] {a.title}</span>
+                        <span>
+                          [{a.subject_name}] {a.title}
+                        </span>
                         <span className="rounded-full bg-teal-100 px-2.5 py-0.5 font-mono text-xs text-teal-800">
                           已交 {a.submitted_count}/{a.total_students}
                         </span>
@@ -461,18 +519,47 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* TAB 2: Announcements (Explicit Save vs Push-to-Screen separation) */}
+        {/* TAB 2: Roster & Groups (Phase 1 Full Module) */}
+        {tab === 'students' && (
+          <RosterManager
+            classInfo={dashboard.class_info}
+            students={students}
+            groups={groups}
+            onRefresh={refreshAll}
+            onToast={setToast}
+          />
+        )}
+
+        {/* TAB 3: Timetable, Slots, Parity, Overrides & IO (Phase 1 Full Module) */}
+        {tab === 'timetable' && (
+          <TimetableManager
+            schedule={dashboard.schedule}
+            onRefresh={refreshAll}
+            onToast={setToast}
+          />
+        )}
+
+        {/* TAB 4: Announcements Full Lifecycle */}
         {tab === 'announcements' && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div>
-              <h1 className="text-2xl font-extrabold text-stone-900">班级通知管理</h1>
+              <h1 className="text-2xl font-extrabold text-stone-900">班级通知管理（全生命周期）</h1>
               <p className="text-sm text-stone-500">
-                严格区分「保存通知」与「立即上屏」：编辑或保存草稿不会在未经确认时打断教室大屏。
+                支持新增、编辑、删除、置顶、定时生效/到期自动下线、草稿、发布与撤回；严格分离「保存」与「立即上屏」。
               </p>
             </div>
 
             <div className="firefly-card rounded-3xl p-5">
-              <h2 className="text-base font-bold text-stone-900">新建通知</h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-bold text-stone-900">
+                  {editAnnId ? '编辑通知' : '新建通知'}
+                </h2>
+                {editAnnId && (
+                  <button onClick={resetAnnForm} className="text-xs font-semibold text-stone-500 underline">
+                    取消编辑
+                  </button>
+                )}
+              </div>
               <div className="mt-3 space-y-3">
                 <input
                   value={annTitle}
@@ -487,6 +574,26 @@ export function AdminPage() {
                   placeholder="通知正文（建议简洁清晰，便于教室后排同学阅读）"
                   className="w-full rounded-xl border border-stone-300 px-4 py-2.5 text-sm"
                 />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-500">生效时间（留空则立即生效）</label>
+                    <input
+                      type="datetime-local"
+                      value={annStartsAt}
+                      onChange={(e) => setAnnStartsAt(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-stone-500">到期时间（到期后大屏自动隐藏）</label>
+                    <input
+                      type="datetime-local"
+                      value={annExpiresAt}
+                      onChange={(e) => setAnnExpiresAt(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-stone-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                </div>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <label className="inline-flex items-center gap-2 text-sm text-stone-700">
                     <input
@@ -494,7 +601,7 @@ export function AdminPage() {
                       checked={annPinned}
                       onChange={(e) => setAnnPinned(e.target.checked)}
                     />
-                    发布时设为置顶
+                    置顶显示在通知区顶部
                   </label>
                   <div className="flex gap-2">
                     <button
@@ -507,18 +614,37 @@ export function AdminPage() {
                       onClick={() => handleSaveAnnouncement('published')}
                       className="rounded-xl bg-amber-600 px-4 py-2 text-sm font-bold text-white"
                     >
-                      保存并发布到通知列表
+                      {editAnnId ? '保存修改并发布' : '保存并发布到列表'}
                     </button>
                   </div>
                 </div>
               </div>
             </div>
 
+            <div className="flex flex-wrap gap-2">
+              {[
+                { id: 'all', label: `全部 (${announcements.length})` },
+                { id: 'published', label: `已发布 (${announcements.filter((a) => a.status === 'published').length})` },
+                { id: 'draft', label: `草稿 (${announcements.filter((a) => a.status === 'draft').length})` },
+                { id: 'recalled', label: `已撤回历史 (${announcements.filter((a) => a.status === 'recalled').length})` },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  onClick={() => setAnnFilter(f.id as typeof annFilter)}
+                  className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                    annFilter === f.id ? 'bg-stone-900 text-white' : 'border border-stone-200 bg-white text-stone-600'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
             <div className="space-y-3">
-              {announcements.map((a) => (
+              {filteredAnnouncements.map((a) => (
                 <div key={a.id} className="firefly-card flex flex-wrap items-start justify-between gap-4 rounded-2xl p-4">
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`rounded-md px-2 py-0.5 text-xs font-bold ${
                           a.status === 'published'
@@ -538,8 +664,13 @@ export function AdminPage() {
                       <h3 className="text-base font-bold text-stone-900">{a.title}</h3>
                     </div>
                     <p className="mt-1.5 text-sm text-stone-600">{a.content}</p>
+                    {(a.starts_at || a.expires_at) && (
+                      <div className="mt-1.5 text-xs text-stone-400">
+                        有效窗口：{a.starts_at || '不限'} ~ {a.expires_at || '长期有效'}
+                      </div>
+                    )}
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-1.5">
                     <button
                       onClick={() =>
                         runCmd({ type: 'spotlight_announcement', announcement_id: a.id, also_speak: false })
@@ -556,17 +687,55 @@ export function AdminPage() {
                     >
                       上屏并播报
                     </button>
-                    {a.status === 'published' && (
+                    <button
+                      onClick={async () => {
+                        await api.updateAnnouncement(a.id, { is_pinned: !a.is_pinned });
+                        await refreshAll();
+                      }}
+                      title="切换置顶"
+                      className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700"
+                    >
+                      <Pin className="h-3.5 w-3.5" />
+                      {a.is_pinned ? '取消置顶' : '置顶'}
+                    </button>
+                    <button
+                      onClick={() => startEditAnn(a)}
+                      className="inline-flex items-center gap-1 rounded-xl border border-stone-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-700"
+                    >
+                      <Edit3 className="h-3.5 w-3.5" />
+                      编辑
+                    </button>
+                    {a.status === 'published' ? (
                       <button
                         onClick={async () => {
                           await api.updateAnnouncement(a.id, { status: 'recalled' });
-                          await loadTeacherData();
+                          await refreshAll();
                         }}
-                        className="rounded-xl border border-stone-300 bg-white px-3 py-1.5 text-xs font-semibold text-stone-600"
+                        className="rounded-xl border border-stone-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-stone-600"
                       >
                         撤回
                       </button>
+                    ) : (
+                      <button
+                        onClick={async () => {
+                          await api.updateAnnouncement(a.id, { status: 'published' });
+                          await refreshAll();
+                        }}
+                        className="rounded-xl bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-700"
+                      >
+                        重新发布
+                      </button>
                     )}
+                    <button
+                      onClick={async () => {
+                        await api.deleteAnnouncement(a.id);
+                        setToast(`已删除通知「${a.title}」`);
+                        await refreshAll();
+                      }}
+                      className="rounded-xl bg-rose-50 px-2.5 py-1.5 text-rose-700"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
                   </div>
                 </div>
               ))}
@@ -574,99 +743,33 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* TAB 3: 44 Fictional Students & Groups */}
-        {tab === 'students' && (
-          <div className="space-y-5">
-            <div>
-              <h1 className="text-2xl font-extrabold text-stone-900">统一学生名单与小组（44名虚构测试学生）</h1>
-              <p className="text-sm text-stone-500">
-                全系统共享唯一 `student_id` 主数据，修改姓名或换组不破坏红花/作业/背诵历史记录；当前全部为虚构姓名，不含真实学生隐私。
-              </p>
-            </div>
+        {/* TAB 5: Countdowns (Phase 1 Full Module) */}
+        {tab === 'countdowns' && <CountdownManager onRefresh={refreshAll} onToast={setToast} />}
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-              {groups.map((g) => (
-                <button
-                  key={g.id}
-                  onClick={() => setSelectedGroupFilter(selectedGroupFilter === g.id ? 'all' : g.id)}
-                  className={`firefly-card rounded-2xl p-3 text-left transition ${
-                    selectedGroupFilter === g.id ? 'ring-2 ring-amber-500' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="h-3 w-3 rounded-full" style={{ backgroundColor: g.color }} />
-                    <span className="text-sm font-bold text-stone-900">{g.name}</span>
-                  </div>
-                  <div className="mt-1 text-xs text-stone-500">{g.member_count} 名学生</div>
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-3">
-              <input
-                value={studentQuery}
-                onChange={(e) => setStudentQuery(e.target.value)}
-                placeholder="按学号或姓名搜索..."
-                className="w-64 rounded-xl border border-stone-300 bg-white px-3.5 py-2 text-sm"
-              />
-              {selectedGroupFilter !== 'all' && (
-                <button
-                  onClick={() => setSelectedGroupFilter('all')}
-                  className="text-xs font-semibold text-amber-700 underline"
-                >
-                  显示全部 44 人
-                </button>
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6">
-              {filteredStudents.map((s) => (
-                <div key={s.id} className="firefly-card flex flex-col justify-between rounded-2xl p-3">
-                  <div>
-                    <div className="flex items-center justify-between text-xs text-stone-400">
-                      <span className="font-mono">#{s.student_no}</span>
-                      <span>{s.group_name}</span>
-                    </div>
-                    <div className="mt-1 text-base font-bold text-stone-900">{s.name}</div>
-                  </div>
-                  <button
-                    onClick={async () => {
-                      await api.grantReward({
-                        target_type: 'student',
-                        student_id: s.id,
-                        points: 1,
-                        reason: '课堂专注认真',
-                      });
-                      setToast(`已给 ${s.name} 发放 +1 朵小红花`);
-                      refresh();
-                    }}
-                    className="mt-2.5 inline-flex items-center justify-center gap-1 rounded-xl bg-rose-50 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100"
-                  >
-                    <Flower2 className="h-3.5 w-3.5" />
-                    +1 红花
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
+        {/* TAB 6: Display Settings & Monitors (Phase 1 Full Module) */}
+        {tab === 'display' && (
+          <DisplaySettingsManager
+            initialConfig={dashboard.screen_state.display_config}
+            onRefresh={refreshAll}
+            onToast={setToast}
+          />
         )}
 
-        {/* TAB 4: Automation Rules & Fullscreen Avoidance Prototype */}
+        {/* TAB 7: Automation Rules & Fullscreen Avoidance */}
         {tab === 'automation' && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div>
               <h1 className="text-2xl font-extrabold text-stone-900">自动化弹出与全屏避让原型</h1>
               <p className="text-sm text-stone-500">
-                支持按作息自动弹出、持续指定秒数后自动恢复原状态；检测到全屏授课应用（希沃白板 / PowerPoint）时默认避让，绝不强制结束教学软件或抢占系统策略。
+                支持按作息自动弹出、持续指定秒数后自动恢复原状态；检测到全屏授课应用（希沃白板 / PowerPoint）时默认避让。
               </p>
             </div>
 
-            {/* Fullscreen Avoidance Simulator for macOS dev verification */}
             <div className="firefly-card rounded-3xl border-l-4 border-l-amber-500 p-5">
               <h2 className="text-base font-bold text-stone-900">全屏授课避让验证（希沃白板 / PowerPoint）</h2>
               <p className="mt-1 text-xs text-stone-600">
                 当前前台检测来源：{diag?.fullscreen.detection_source || '检测中'}（当前系统前台：
-                {dashboard.screen_state.foreground_app_name || '无'}）。在 macOS 开发预览阶段，可点击下方按钮模拟教室全屏授课，验证自动规则避让与教师主动上屏。
+                {dashboard.screen_state.foreground_app_name || '无'}）。
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
@@ -694,7 +797,6 @@ export function AdminPage() {
               </div>
             </div>
 
-            {/* Automation Rules List */}
             <div className="space-y-3">
               {rules.map((r) => (
                 <div key={r.id} className="firefly-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4">
@@ -719,7 +821,7 @@ export function AdminPage() {
                       onClick={() => runCmd({ type: 'trigger_automation_rule', rule_id: r.id })}
                       className="rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white"
                     >
-                      立即试跑（观察自动弹出与恢复）
+                      立即试跑
                     </button>
                     <button
                       onClick={async () => {
@@ -737,9 +839,9 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* TAB 5: Mobile Pairing & LAN Security */}
+        {/* TAB 8: Mobile Pairing & Security */}
         {tab === 'security' && security && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div>
               <h1 className="text-2xl font-extrabold text-stone-900">手机连接配对与网络安全</h1>
               <p className="text-sm text-stone-500">
@@ -802,7 +904,7 @@ export function AdminPage() {
               <div className="firefly-card rounded-3xl p-5">
                 <h2 className="text-base font-bold text-stone-900">已绑定设备管理</h2>
                 <p className="mt-1 text-xs text-stone-500">
-                  数据库仅存设备令牌 SHA-256 哈希，随时可一键撤销丢失或不再使用设备的控制权限。
+                  数据库仅存设备令牌 SHA-256 哈希，随时可一键撤销控制权限。
                 </p>
                 <div className="mt-4 space-y-2.5">
                   {security.paired_devices.length === 0 ? (
@@ -850,9 +952,9 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* TAB 6: Diagnostics, TTS Probe, SQLite Backup & Logs */}
+        {/* TAB 9: Diagnostics & Backup */}
         {tab === 'diagnostics' && diag && (
-          <div className="space-y-6">
+          <div className="space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-2xl font-extrabold text-stone-900">系统诊断、数据库备份与操作审计</h1>
@@ -873,7 +975,7 @@ export function AdminPage() {
               <div className="firefly-card rounded-3xl p-5 text-sm">
                 <h2 className="font-bold text-stone-900">中文离线语音引擎检测</h2>
                 <div className="mt-2 space-y-1 text-xs text-stone-600">
-                  <div>状态：{diag.tts.available ? '✅ 可用' : '⚠️ 未检测到中文语音库（请改用教师录音）'}</div>
+                  <div>状态：{diag.tts.available ? '✅ 可用' : '⚠️ 未检测到中文语音库'}</div>
                   <div>引擎：{diag.tts.engine}</div>
                   <div>默认中文语音：{diag.tts.selected_voice || '无'}</div>
                   <div>已发现语音：{diag.tts.voices.join('、') || '无'}</div>
