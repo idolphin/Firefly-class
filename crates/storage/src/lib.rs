@@ -1,3 +1,4 @@
+pub mod phase2;
 pub mod seed;
 
 use anyhow::{Context, Result};
@@ -18,6 +19,7 @@ pub use seed::DEFAULT_CLASS_ID;
 
 const MIGRATION_0001_SQL: &str = include_str!("../migrations/0001_initial_schema.sql");
 const MIGRATION_0002_SQL: &str = include_str!("../migrations/0002_phase1_schedule_and_settings.sql");
+const MIGRATION_0003_SQL: &str = include_str!("../migrations/0003_phase2_rewards_and_homework.sql");
 
 #[derive(Clone)]
 pub struct Storage {
@@ -1097,69 +1099,11 @@ impl Storage {
     // --- Assignments & Rewards ---
 
     pub fn list_assignments(&self, class_id: &str) -> Result<Vec<Assignment>> {
-        let conn = self.conn.lock().unwrap();
-        let total_students: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM students WHERE class_id = ?1 AND active = 1",
-            params![class_id],
-            |r| r.get(0),
-        )?;
-        let mut stmt = conn.prepare(
-            "SELECT a.id, a.class_id, a.subject_id, s.name, a.title, a.description, a.assign_date, a.due_at,
-                    (SELECT COUNT(*) FROM assignment_submissions sub WHERE sub.assignment_id = a.id AND sub.status IN ('submitted', 'makeup'))
-             FROM assignments a
-             JOIN subjects s ON a.subject_id = s.id
-             WHERE a.class_id = ?1
-             ORDER BY a.created_at DESC",
-        )?;
-        let rows = stmt
-            .query_map(params![class_id], |r| {
-                Ok(Assignment {
-                    id: r.get(0)?,
-                    class_id: r.get(1)?,
-                    subject_id: r.get(2)?,
-                    subject_name: r.get(3)?,
-                    title: r.get(4)?,
-                    description: r.get(5)?,
-                    assign_date: r.get(6)?,
-                    due_at: r.get(7)?,
-                    submitted_count: r.get(8)?,
-                    total_students,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(rows)
+        self.list_assignments_filtered(class_id, None, None)
     }
 
     pub fn list_recent_rewards(&self, class_id: &str, limit: i64) -> Result<Vec<RewardRecord>> {
-        let conn = self.conn.lock().unwrap();
-        let mut stmt = conn.prepare(
-            "SELECT r.id, r.class_id, r.target_type, r.student_id, r.group_id,
-                    COALESCE(s.name, g.name, '班级表扬') AS target_name,
-                    r.points, r.reason, r.created_at, r.revoked_at
-             FROM rewards r
-             LEFT JOIN students s ON r.student_id = s.id
-             LEFT JOIN groups g ON r.group_id = g.id
-             WHERE r.class_id = ?1 AND r.revoked_at IS NULL
-             ORDER BY r.created_at DESC
-             LIMIT ?2",
-        )?;
-        let rows = stmt
-            .query_map(params![class_id, limit], |r| {
-                Ok(RewardRecord {
-                    id: r.get(0)?,
-                    class_id: r.get(1)?,
-                    target_type: r.get(2)?,
-                    student_id: r.get(3)?,
-                    group_id: r.get(4)?,
-                    target_name: r.get(5)?,
-                    points: r.get(6)?,
-                    reason: r.get(7)?,
-                    created_at: r.get(8)?,
-                    revoked_at: r.get(9)?,
-                })
-            })?
-            .collect::<std::result::Result<Vec<_>, _>>()?;
-        Ok(rows)
+        self.list_rewards_history(class_id, false, None, limit)
     }
 
     pub fn weekly_flower_total(&self, class_id: &str) -> Result<i64> {
@@ -1208,6 +1152,7 @@ impl Storage {
             group_id: group_id.map(str::to_string),
             target_name,
             points,
+            category: "red_flower".to_string(),
             reason: reason.to_string(),
             created_at: now,
             revoked_at: None,
@@ -1449,9 +1394,10 @@ fn run_migrations_with_backup(conn: &mut Connection, db_path: &Path) -> Result<(
         [],
     )?;
 
-    let migrations: [(i64, &str, &str); 2] = [
+    let migrations: [(i64, &str, &str); 3] = [
         (1, "0001_initial_schema", MIGRATION_0001_SQL),
         (2, "0002_phase1_schedule_and_settings", MIGRATION_0002_SQL),
+        (3, "0003_phase2_rewards_and_homework", MIGRATION_0003_SQL),
     ];
 
     let current_version: i64 = conn

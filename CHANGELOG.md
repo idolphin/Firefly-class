@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.1.0-phase2] - 2026-12-08
+
+### Added
+- **数据库迁移 `0003_phase2_rewards_and_homework.sql`**：新增 `reward_rules` 表（内置 5 条常用小学正向规则，预留 `highlight`/`stamp`/`wish_reward` 激励分类）及作业查询索引；升级已有数据库时再次实测自动触发升级前备份（`firefly_class.db.bak.20261208135413`）。
+- **红花榜完整版（`RewardManager` + `/api/rewards/*` + `/api/reward-rules`）**：
+  - 支持按小组多选或按学生名单多选批量发放、一键套用奖励规则、一键软撤销；
+  - 新增本周与本学期统计汇总（小组集体成果 + 仅教师后台可见的个人明细）及按对象筛选的历史流水；
+  - 学生大屏坚持正向激励原则，不公示个人排名、负面评价或未获奖励名单。
+- **作业发布与五态收交登记完整版（`HomeworkManager` + `/api/assignments/*` + `/api/media/assignments/*`）**：
+  - 支持按日期与学科发布、编辑、删除作业，以及受控本地附件存储（`media/assignments/`，上限 5MB，严格校验防目录穿越）；
+  - 支持五态收交登记（待登记/已交/未交/补交/请假）——支持单人点选、勾选多名学生批量登记、按小组一键已交、全班一键已交与备注；
+  - 支持单个学生历史作业完整查询（五态统计 + 时间轴明细）；
+  - 手机遥控端 `/mobile` 升级为可实时展开按小组或全班勾选五态收交，以及一键套用红花规则。
+- 新增 Phase 2 Rust 单元测试（总计 9/9）、端到端验证脚本 `tests/phase2_verify.mjs`（5/5 通过），并通过 Phase 0/1/2 全量回归（19/19 通过）。
+
 ## [0.1.0-phase1] - 2026-12-07
 
 ### Added

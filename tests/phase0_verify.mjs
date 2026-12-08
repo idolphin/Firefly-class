@@ -48,12 +48,13 @@ async function main() {
   assert(health.status === 200 && health.json.app === 'Firefly Class', 'health endpoint failed');
   record('Health API', `v${health.json.version}, os=${health.json.os}/${health.json.arch}, lan=${health.json.lan_ip}:${health.json.port}`);
 
-  // 2. 44 fictional students + 6 groups
+  // 2. 44 active fictional students + 6 groups
   const students = await req('/api/students');
   const groups = await req('/api/groups');
-  assert(students.status === 200 && students.json.length === 44, `expected 44 students, got ${students.json?.length}`);
+  const activeStudents = (students.json || []).filter((s) => s.active);
+  assert(students.status === 200 && activeStudents.length === 44, `expected 44 active students, got ${activeStudents.length}`);
   assert(groups.status === 200 && groups.json.length === 6, `expected 6 groups, got ${groups.json?.length}`);
-  record('44 Fictional Students & Groups', `${students.json.length} students across ${groups.json.length} groups`);
+  record('44 Fictional Students & Groups', `${activeStudents.length} active students across ${groups.json.length} groups`);
 
   // 3. WebSocket live sync + mode switching
   const wsUrl = BASE.replace(/^http/, 'ws') + '/ws';

@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Flower2,
   LayoutDashboard,
   LayoutPanelTop,
   Megaphone,
@@ -29,6 +30,8 @@ import { api } from '../api';
 import { BrandLogo, QrCodeSvg } from '../components/BrandLogo';
 import { CountdownManager } from '../components/admin/CountdownManager';
 import { DisplaySettingsManager } from '../components/admin/DisplaySettingsManager';
+import { HomeworkManager } from '../components/admin/HomeworkManager';
+import { RewardManager } from '../components/admin/RewardManager';
 import { RosterManager } from '../components/admin/RosterManager';
 import { TimetableManager } from '../components/admin/TimetableManager';
 import { useClassroomSync } from '../hooks/useClassroomSync';
@@ -44,6 +47,8 @@ import type {
 
 type AdminTab =
   | 'overview'
+  | 'rewards'
+  | 'homework'
   | 'announcements'
   | 'timetable'
   | 'students'
@@ -232,6 +237,8 @@ export function AdminPage() {
 
   const navItems: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
     { id: 'overview', label: '大屏总控', icon: LayoutDashboard },
+    { id: 'rewards', label: '红花榜与正向激励', icon: Flower2 },
+    { id: 'homework', label: '作业发布与五态登记', icon: BookOpen },
     { id: 'students', label: `学生名单与小组 (${activeStudentsCount}人)`, icon: Users },
     { id: 'timetable', label: '课程表与作息调课', icon: Calendar },
     { id: 'announcements', label: '班级通知管理', icon: Bell },
@@ -495,10 +502,18 @@ export function AdminPage() {
               </div>
 
               <div className="firefly-card rounded-3xl p-5">
-                <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
-                  <BookOpen className="h-4 w-4 text-teal-600" />
-                  今日作业收交统计（仅教师后台可见人数）
-                </h2>
+                <div className="flex items-center justify-between">
+                  <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
+                    <BookOpen className="h-4 w-4 text-teal-600" />
+                    今日作业收交统计（仅教师后台可见）
+                  </h2>
+                  <button
+                    onClick={() => setTab('homework')}
+                    className="text-xs font-bold text-teal-700 hover:underline"
+                  >
+                    进入五态登记 →
+                  </button>
+                </div>
                 <div className="mt-3 space-y-2.5">
                   {dashboard.assignments.map((a) => (
                     <div key={a.id} className="rounded-xl bg-stone-50 p-3 text-sm">
@@ -507,7 +522,7 @@ export function AdminPage() {
                           [{a.subject_name}] {a.title}
                         </span>
                         <span className="rounded-full bg-teal-100 px-2.5 py-0.5 font-mono text-xs text-teal-800">
-                          已交 {a.submitted_count}/{a.total_students}
+                          已交 {a.submitted_count + a.makeup_count}/{a.total_students}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-stone-600">{a.description}</p>
@@ -519,7 +534,27 @@ export function AdminPage() {
           </div>
         )}
 
-        {/* TAB 2: Roster & Groups (Phase 1 Full Module) */}
+        {/* TAB 2: Rewards Full Module (Phase 2) */}
+        {tab === 'rewards' && (
+          <RewardManager
+            students={students}
+            groups={groups}
+            onRefresh={refreshAll}
+            onToast={setToast}
+          />
+        )}
+
+        {/* TAB 3: Homework 5-State Check-in Full Module (Phase 2) */}
+        {tab === 'homework' && (
+          <HomeworkManager
+            students={students}
+            groups={groups}
+            onRefresh={refreshAll}
+            onToast={setToast}
+          />
+        )}
+
+        {/* TAB 4: Roster & Groups (Phase 1 Full Module) */}
         {tab === 'students' && (
           <RosterManager
             classInfo={dashboard.class_info}

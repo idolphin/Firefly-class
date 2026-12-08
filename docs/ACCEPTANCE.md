@@ -109,3 +109,25 @@
 - 学生大屏外观、主题、布局与显示器配置：`docs/screenshots/phase1_admin_display.png`
 
 > 注：多显示器物理移动（扩展投影大屏切换）已在 `apps/desktop/src/lib.rs` 完成 Tauri 2 实现并通过编译，真实 Windows 双屏（主控台 + 教室扩展大屏）仍归入 Windows 实机验收项待 Phase 5 实测确认。
+
+
+---
+
+## 7. Phase 2 验收与测试报告（2026-12-08）
+
+### 自动化与端到端实测汇总
+
+| 测试套件 | 执行命令 | 结果 | 覆盖重点 |
+| --- | --- | --- | --- |
+| **前端构建与类型检查** | `npm run build:web` | ✅ 通过（0 报错，1.04s） | TS 严格模式 + Vite 生产包（JS 136.3KB gzip / CSS 7.8KB gzip） |
+| **前端单元测试** | `npm run test:web` | ✅ 3/3 通过 | 学生大屏严格隐藏作业未交人数与未交学生名单、听写隐答案、主题/紧凑布局 |
+| **Rust 工作区编译** | `cargo build --workspace` | ✅ 通过（0 告警，6.01s） | `firefly-server` 与 `firefly-class-desktop` 全量编译 |
+| **Rust 单元测试** | `cargo test --workspace` | ✅ 9/9 通过 | 红花批量发放/撤销/周与学期统计、可配置规则、五态作业登记与单生历史、Base64 与防路径穿越文件名净化 |
+| **数据库迁移备份实测** | 启动新版 `firefly-server` | ✅ 已触发备份 | 自动生成 `.firefly-data/firefly_class.db.bak.20261208135413` 后无损升级至 schema v3 |
+| **端到端集成实测** | `phase0` + `phase1` + `phase2` | ✅ 8/8 + 6/6 + 5/5（19/19 全通过） | 规则 CRUD、批量发红花与撤销回算、受控本地附件上传/下载与路径穿越拦截、按组/按人五态登记、单生历史查询 |
+| **浏览器实测** | Desktop 1366×768 + Mobile 390×844 | ✅ 0 控制台报错 | 后台红花榜、五态作业登记、单生历史与手机端实时作业勾选均无溢出 |
+
+### Phase 2 新增截图索引
+- 教师后台红花榜与批量正向激励：`docs/screenshots/phase2_admin_rewards.png`
+- 教师后台作业发布与五态批量收交登记：`docs/screenshots/phase2_admin_homework.png`
+- 手机遥控端实时五态作业收交登记（390×844）：`docs/screenshots/phase2_mobile_homework.png`

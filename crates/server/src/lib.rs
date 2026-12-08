@@ -1,4 +1,5 @@
 mod phase1_routes;
+mod phase2_routes;
 
 use anyhow::Result;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
@@ -884,6 +885,7 @@ pub fn build_router(engine: Arc<AppEngine>, static_web_dir: Option<PathBuf>) -> 
         .route("/api/system/autostart", post(set_autostart_handler))
         .route("/ws", get(ws_handler))
         .merge(phase1_routes::phase1_router())
+        .merge(phase2_routes::phase2_router())
         .with_state(engine)
         .layer(CorsLayer::new().allow_origin(Any).allow_methods(Any).allow_headers(Any));
 

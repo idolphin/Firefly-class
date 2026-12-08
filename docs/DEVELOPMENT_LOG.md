@@ -56,3 +56,22 @@
 - 前端构建（`tsc -b && vite build`）：989ms 零报错；Vitest 单元测试：**3/3 通过**。
 - 端到端实测：`phase0_verify.mjs` **8/8 回归通过** + `phase1_verify.mjs` **6/6 全部通过**。
 - 浏览器 1366×768 实测：0 控制台报错，紧凑版今日看板实现 1366×768 一屏零滚动完整显示，保存 4 张 Phase 1 截图至 `docs/screenshots/`。
+
+
+---
+
+## 2026-12-08 · Phase 2（红花榜完整版与作业五态登记完整版）
+
+### 1. 数据库迁移 `0003` 与升级前自动备份
+- 新增迁移脚本 `crates/storage/migrations/0003_phase2_rewards_and_homework.sql`，建立可配置奖励规则表 `reward_rules`（预置 5 条小学生常用正向规则并预留高光清单、课堂印章、许愿奖励分类）与作业收交索引。
+- 启动 Phase 2 新版 `firefly-server` 升级已有 Phase 1 数据库时，自动触发升级前备份：`.firefly-data/firefly_class.db.bak.20261208135413`，无损升级至 schema v3。
+
+### 2. 红花榜与作业登记落地
+- **后端（`crates/storage/src/phase2.rs` + `crates/server/src/phase2_routes.rs`）**：实现红花批量发放、软撤销、周与学期聚合统计、奖励规则 CRUD、作业 CRUD、5MB 受控本地附件写入与防目录穿越读取接口、五态批量收交（全班/整组/多选/单人）及单名学生历史作业查询。
+- **教师后台（`RewardManager.tsx` + `HomeworkManager.tsx`）**：新增顶层导航「红花榜与正向激励」与「作业发布与五态登记」，满足 2 次点击内高频发红花与批量勾作业的班务体验。
+- **手机遥控端（`MobilePage.tsx`）**：新增红花规则快捷标签，并将原本只读的作业概览升级为可点击展开的实时五态收交登记面板（支持按小组筛选与一键本组/全班已交）。
+
+### 3. 测试与验收结论
+- Rust 单元测试：**9/9 通过**（0 告警）；前端构建 1.04s 0 报错，Vitest **3/3 通过**。
+- 全量端到端回归与实测：`phase0_verify.mjs` (8/8) + `phase1_verify.mjs` (6/6) + `phase2_verify.mjs` (5/5) 共 **19/19 全通过**（含附件读取内容校验与路径穿越拦截 400）。
+- 浏览器实测：Desktop 1366×768 后台红花榜/五态作业/单生历史与 Mobile 390×844 实时作业登记均 **0 控制台报错、无横向溢出**，已保存 3 张 Phase 2 截图至 `docs/screenshots/`。

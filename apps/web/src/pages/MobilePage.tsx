@@ -23,7 +23,14 @@ import {
 import { api, saveToken } from '../api';
 import { BrandLogo } from '../components/BrandLogo';
 import { useClassroomSync } from '../hooks/useClassroomSync';
-import type { CommandResult, GroupInfo, StudentInfo } from '../types';
+import type {
+  AssignmentSubmissionRow,
+  CommandResult,
+  GroupInfo,
+  RewardRule,
+  StudentInfo,
+  SubmissionStatus,
+} from '../types';
 
 const SAMPLE_DICTATION_WORDS = [
   { answer: '奇观', speak: '第一题，奇观。钱塘江大潮被称为天下奇观的奇观。' },
@@ -49,11 +56,19 @@ export function MobilePage() {
   const [dictRevealed, setDictRevealed] = useState(false);
   const [groups, setGroups] = useState<GroupInfo[]>([]);
   const [students, setStudents] = useState<StudentInfo[]>([]);
+  const [rewardRules, setRewardRules] = useState<RewardRule[]>([]);
   const [rewardTargetType, setRewardTargetType] = useState<'group' | 'student'>('group');
   const [selectedGroupId, setSelectedGroupId] = useState('grp-1');
   const [selectedStudentId, setSelectedStudentId] = useState('stu-01');
+  const [rewardPoints, setRewardPoints] = useState(1);
   const [rewardReason, setRewardReason] = useState('课堂专注认真、积极发言');
   const [rewardToast, setRewardToast] = useState<string | null>(null);
+
+  // Live Homework 5-state check-in on Mobile
+  const [activeHwId, setActiveHwId] = useState<string | null>(null);
+  const [hwRows, setHwRows] = useState<AssignmentSubmissionRow[]>([]);
+  const [hwGroupFilter, setHwGroupFilter] = useState<string>('all');
+  const [hwToast, setHwToast] = useState<string | null>(null);
 
   // Auto-consume ?pair=XXXXXX from QR code scan
   useEffect(() => {
@@ -70,8 +85,43 @@ export function MobilePage() {
     if (connection === 'connected' && dashboard) {
       api.getGroups().then(setGroups).catch(() => {});
       api.getStudents().then(setStudents).catch(() => {});
+      api.getRewardRules().then(setRewardRules).catch(() => {});
     }
   }, [connection, dashboard?.class_info.id]);
+
+  async function openHomeworkCheckin(asgId: string) {
+    if (activeHwId === asgId) {
+      setActiveHwId(null);
+      return;
+    }
+    setActiveHwId(asgId);
+    setHwToast(null);
+    try {
+      const rows = await api.getAssignmentSubmissions(asgId);
+      setHwRows(rows);
+    } catch (e) {
+      setHwToast(e instanceof Error ? e.message : '加载名单失败');
+    }
+  }
+
+  async function mobileMarkHomework(
+    asgId: string,
+    payload: { student_ids?: string[]; group_id?: string; all_active?: boolean; status: SubmissionStatus },
+  ) {
+    setBusy(true);
+    setHwToast(null);
+    try {
+      const res = await api.batchUpdateSubmissions(asgId, payload);
+      const rows = await api.getAssignmentSubmissions(asgId);
+      setHwRows(rows);
+      setHwToast(`已更新 ${res.updated} 名学生状态`);
+      await refresh();
+    } catch (e) {
+      setHwToast(e instanceof Error ? e.message : '登记失败');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function handlePair(explicitCode?: string) {
     const code = (explicitCode ?? pairCode).trim();
@@ -153,14 +203,15 @@ export function MobilePage() {
     setBusy(true);
     setRewardToast(null);
     try {
-      await api.grantReward({
+      await api.batchGrantRewards({
         target_type: rewardTargetType,
-        group_id: rewardTargetType === 'group' ? selectedGroupId : undefined,
-        student_id: rewardTargetType === 'student' ? selectedStudentId : undefined,
-        points: 1,
+        group_ids: rewardTargetType === 'group' ? [selectedGroupId] : [],
+        student_ids: rewardTargetType === 'student' ? [selectedStudentId] : [],
+        points: rewardPoints,
+        category: 'red_flower',
         reason: rewardReason.trim() || '课堂表现优秀',
       });
-      setRewardToast('已发放 +1 朵小红花，并已实时同步到大屏正向表扬区');
+      setRewardToast(`已发放 +${rewardPoints} 朵小红花，并已实时同步到大屏正向表扬区`);
     } catch (e) {
       setRewardToast(e instanceof Error ? e.message : '发红花失败');
     } finally {
@@ -547,12 +598,35 @@ export function MobilePage() {
         )}
       </section>
 
-      {/* Quick Red Flower Grant (<= 2 Taps) */}
+      {/* Quick Red Flower Grant (<= 2 Taps with Configurable Rules) */}
       <section className="firefly-card mt-4 rounded-3xl p-4">
         <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
           <Flower2 className="h-5 w-5 text-rose-500" />
           快速发红花
         </h2>
+        {rewardRules.length > 0 && (
+          <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+            {rewardRules
+              .filter((r) => r.enabled)
+              .slice(0, 5)
+              .map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => {
+                    setRewardReason(r.name);
+                    setRewardPoints(r.default_points);
+                  }}
+                  className={`shrink-0 rounded-full border px-2.5 py-1 text-[11px] font-semibold ${
+                    rewardReason === r.name
+                      ? 'border-rose-500 bg-rose-50 text-rose-700'
+                      : 'border-stone-200 bg-stone-50 text-stone-600'
+                  }`}
+                >
+                  {r.name} (+{r.default_points})
+                </button>
+              ))}
+          </div>
+        )}
         <div className="mt-2.5 flex gap-2">
           <button
             onClick={() => setRewardTargetType('group')}
@@ -568,7 +642,7 @@ export function MobilePage() {
               rewardTargetType === 'student' ? 'bg-rose-600 text-white' : 'bg-stone-100 text-stone-700'
             }`}
           >
-            按学生（44人名单）
+            按学生（{students.filter((s) => s.active).length || 44}人）
           </button>
         </div>
 
@@ -591,11 +665,13 @@ export function MobilePage() {
               onChange={(e) => setSelectedStudentId(e.target.value)}
               className="flex-1 rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm"
             >
-              {students.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.student_no}号 {s.name}（{s.group_name}）
-                </option>
-              ))}
+              {students
+                .filter((s) => s.active)
+                .map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.student_no}号 {s.name}（{s.group_name}）
+                  </option>
+                ))}
             </select>
           )}
           <button
@@ -603,7 +679,7 @@ export function MobilePage() {
             onClick={quickReward}
             className="rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white"
           >
-            +1 红花
+            +{rewardPoints} 红花
           </button>
         </div>
         <input
@@ -615,27 +691,112 @@ export function MobilePage() {
         {rewardToast && <p className="mt-2 text-xs font-medium text-emerald-700">{rewardToast}</p>}
       </section>
 
-      {/* Homework Submission Snapshot */}
+      {/* Live Homework 5-State Check-in on Mobile */}
       <section className="firefly-card mt-4 rounded-3xl p-4">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-2 text-base font-bold text-stone-900">
             <BookOpen className="h-5 w-5 text-teal-600" />
-            今日作业收交概览
+            作业收交登记（五态）
           </h2>
-          <span className="text-[11px] text-stone-400">完整批量登记见 Phase 2</span>
+          <span className="text-[11px] text-teal-700">点击作业展开登记</span>
         </div>
+        {hwToast && <p className="mt-2 text-xs font-semibold text-emerald-700">{hwToast}</p>}
         <div className="mt-2.5 space-y-2">
-          {dashboard.assignments.map((a) => (
-            <div key={a.id} className="flex items-center justify-between rounded-xl bg-stone-50 px-3 py-2 text-sm">
-              <div className="min-w-0 truncate">
-                <span className="mr-1.5 font-bold text-teal-700">[{a.subject_name}]</span>
-                <span className="text-stone-800">{a.title}</span>
+          {dashboard.assignments.map((a) => {
+            const expanded = activeHwId === a.id;
+            const visibleRows =
+              hwGroupFilter === 'all' ? hwRows : hwRows.filter((r) => r.group_id === hwGroupFilter);
+            return (
+              <div key={a.id} className="overflow-hidden rounded-2xl border border-stone-200 bg-stone-50/70">
+                <button
+                  onClick={() => openHomeworkCheckin(a.id)}
+                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-sm"
+                >
+                  <div className="min-w-0 truncate">
+                    <span className="mr-1.5 font-bold text-teal-700">[{a.subject_name}]</span>
+                    <span className="font-semibold text-stone-800">{a.title}</span>
+                  </div>
+                  <span className="ml-2 shrink-0 rounded-full bg-teal-100 px-2 py-0.5 font-mono text-xs font-bold text-teal-800">
+                    {a.submitted_count + a.makeup_count}/{a.total_students}
+                  </span>
+                </button>
+
+                {expanded && (
+                  <div className="space-y-2.5 border-t border-stone-200 bg-white p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                      <select
+                        value={hwGroupFilter}
+                        onChange={(e) => setHwGroupFilter(e.target.value)}
+                        className="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-xs font-semibold"
+                      >
+                        <option value="all">全班 ({hwRows.length}人)</option>
+                        {groups.map((g) => (
+                          <option key={g.id} value={g.id}>
+                            {g.name}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          mobileMarkHomework(
+                            a.id,
+                            hwGroupFilter === 'all'
+                              ? { all_active: true, status: 'submitted' }
+                              : { group_id: hwGroupFilter, status: 'submitted' },
+                          )
+                        }
+                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white"
+                      >
+                        {hwGroupFilter === 'all' ? '全班已交' : '本组已交'}
+                      </button>
+                    </div>
+
+                    <div className="max-h-72 space-y-1.5 overflow-y-auto">
+                      {visibleRows.map((row) => (
+                        <div
+                          key={row.student_id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-stone-100 bg-stone-50/70 px-2.5 py-2"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono text-[11px] text-stone-400">#{row.student_no} </span>
+                            <span className="text-xs font-bold text-stone-900">{row.student_name}</span>
+                          </div>
+                          <div className="flex gap-1">
+                            {(
+                              [
+                                ['submitted', '已交', 'bg-emerald-600 text-white'],
+                                ['makeup', '补交', 'bg-sky-600 text-white'],
+                                ['missing', '未交', 'bg-rose-600 text-white'],
+                                ['excused', '请假', 'bg-amber-600 text-white'],
+                                ['pending', '待登', 'bg-stone-600 text-white'],
+                              ] as [SubmissionStatus, string, string][]
+                            ).map(([st, lbl, activeCls]) => (
+                              <button
+                                key={st}
+                                disabled={busy}
+                                onClick={() =>
+                                  mobileMarkHomework(a.id, {
+                                    student_ids: [row.student_id],
+                                    status: st,
+                                  })
+                                }
+                                className={`rounded-md px-1.5 py-1 text-[10px] font-bold ${
+                                  row.status === st ? activeCls : 'bg-white text-stone-500 border border-stone-200'
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-              <span className="ml-2 shrink-0 font-mono text-xs font-bold text-stone-600">
-                {a.submitted_count}/{a.total_students}
-              </span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
     </div>

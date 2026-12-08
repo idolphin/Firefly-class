@@ -1,5 +1,7 @@
 import type {
   Announcement,
+  Assignment,
+  AssignmentSubmissionRow,
   AutomationRule,
   ClassInfo,
   CommandResult,
@@ -9,10 +11,15 @@ import type {
   DisplayConfig,
   GroupInfo,
   MonitorDescriptor,
+  RewardRecord,
+  RewardRule,
+  RewardStats,
   ScheduleOverride,
   SecurityStatus,
+  StudentHomeworkHistory,
   StudentInfo,
   Subject,
+  SubmissionStatus,
   TimeSlot,
   TimetableBundle,
 } from './types';
@@ -251,7 +258,15 @@ export const api = {
   deleteCountdown: (id: string) =>
     apiFetch<{ ok: boolean }>(`/api/countdowns/${id}`, { method: 'DELETE' }),
 
-  // Rewards, Automation, Commands, Security, Diagnostics
+  // Rewards, Rules & Stats (Phase 2)
+  getRewardsHistory: (opts?: { include_revoked?: boolean; target_type?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (opts?.include_revoked) q.set('include_revoked', 'true');
+    if (opts?.target_type) q.set('target_type', opts.target_type);
+    if (opts?.limit) q.set('limit', String(opts.limit));
+    const qs = q.toString();
+    return apiFetch<RewardRecord[]>(`/api/rewards${qs ? `?${qs}` : ''}`);
+  },
   grantReward: (body: {
     target_type: 'student' | 'group';
     student_id?: string;
@@ -259,10 +274,99 @@ export const api = {
     points: number;
     reason: string;
   }) =>
-    apiFetch('/api/rewards', {
+    apiFetch<RewardRecord>('/api/rewards', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
+  batchGrantRewards: (body: {
+    target_type: 'student' | 'group';
+    student_ids?: string[];
+    group_ids?: string[];
+    points: number;
+    category: string;
+    reason: string;
+  }) =>
+    apiFetch<RewardRecord[]>('/api/rewards/batch', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  revokeReward: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/rewards/${id}/revoke`, { method: 'POST' }),
+  getRewardStats: () => apiFetch<RewardStats>('/api/rewards/stats'),
+  getRewardRules: () => apiFetch<RewardRule[]>('/api/reward-rules'),
+  upsertRewardRule: (body: {
+    id?: string;
+    name: string;
+    category: string;
+    target_type: string;
+    default_points: number;
+    enabled: boolean;
+  }) =>
+    apiFetch<RewardRule>('/api/reward-rules', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  deleteRewardRule: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/reward-rules/${id}`, { method: 'DELETE' }),
+
+  // Assignments, Attachments, 5-State Check-in & Student History (Phase 2)
+  getAssignments: (opts?: { date?: string; subject_id?: string }) => {
+    const q = new URLSearchParams();
+    if (opts?.date) q.set('date', opts.date);
+    if (opts?.subject_id) q.set('subject_id', opts.subject_id);
+    const qs = q.toString();
+    return apiFetch<Assignment[]>(`/api/assignments${qs ? `?${qs}` : ''}`);
+  },
+  createAssignment: (body: {
+    subject_id: string;
+    title: string;
+    description: string;
+    assign_date: string;
+    due_at: string;
+    attachment?: { filename: string; data_base64: string } | null;
+  }) =>
+    apiFetch<Assignment>('/api/assignments', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  updateAssignment: (
+    id: string,
+    body: {
+      subject_id: string;
+      title: string;
+      description: string;
+      assign_date: string;
+      due_at: string;
+      attachment_path?: string | null;
+      attachment?: { filename: string; data_base64: string } | null;
+    },
+  ) =>
+    apiFetch<{ ok: boolean }>(`/api/assignments/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    }),
+  deleteAssignment: (id: string) =>
+    apiFetch<{ ok: boolean }>(`/api/assignments/${id}`, { method: 'DELETE' }),
+  getAssignmentSubmissions: (assignmentId: string) =>
+    apiFetch<AssignmentSubmissionRow[]>(`/api/assignments/${assignmentId}/submissions`),
+  batchUpdateSubmissions: (
+    assignmentId: string,
+    body: {
+      student_ids?: string[];
+      group_id?: string;
+      all_active?: boolean;
+      status: SubmissionStatus;
+      note?: string;
+    },
+  ) =>
+    apiFetch<{ ok: boolean; updated: number }>(`/api/assignments/${assignmentId}/submissions/batch`, {
+      method: 'PUT',
+      body: JSON.stringify(body),
+    }),
+  getStudentHomeworkHistory: (studentId: string) =>
+    apiFetch<StudentHomeworkHistory>(`/api/students/${studentId}/homework-history`),
+
+  // Automation, Commands, Security, Diagnostics
   getAutomationRules: () => apiFetch<AutomationRule[]>('/api/automation/rules'),
   toggleAutomationRule: (id: string, enabled: boolean) =>
     apiFetch<{ ok: boolean }>(`/api/automation/rules/${id}`, {

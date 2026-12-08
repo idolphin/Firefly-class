@@ -202,6 +202,22 @@ pub fn seed_if_empty(conn: &mut Connection) -> Result<()> {
         params![DEFAULT_CLASS_ID, now],
     )?;
 
+    // 10b. Default configurable reward rules
+    let reward_rules = [
+        ("rr-1", "晨读声音洪亮、专注投入", "red_flower", "both", 1, 1),
+        ("rr-2", "作业书写工整规范、按时完成", "red_flower", "student", 1, 2),
+        ("rr-3", "小组合作讨论有序、发言精彩", "red_flower", "group", 2, 3),
+        ("rr-4", "主动整理教室与图书角，热心助人", "red_flower", "student", 1, 4),
+        ("rr-5", "课堂积极思考、表达清晰大方", "red_flower", "both", 1, 5),
+    ];
+    for (rid, name, cat, tt, pts, ord) in reward_rules {
+        tx.execute(
+            "INSERT OR IGNORE INTO reward_rules (id, class_id, name, category, target_type, default_points, sort_order, enabled)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1)",
+            params![rid, DEFAULT_CLASS_ID, name, cat, tt, pts, ord],
+        )?;
+    }
+
     // 11. Sample Dictation Set & Reading/Recitation Material
     tx.execute(
         "INSERT INTO dictation_sets (id, class_id, title, unit_name, category, created_at)

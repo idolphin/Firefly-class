@@ -173,6 +173,8 @@ export interface Countdown {
   archived: boolean;
 }
 
+export type SubmissionStatus = 'pending' | 'submitted' | 'missing' | 'makeup' | 'excused';
+
 export interface Assignment {
   id: string;
   class_id: string;
@@ -182,8 +184,47 @@ export interface Assignment {
   description: string;
   assign_date: string;
   due_at: string;
+  attachment_path: string | null;
   submitted_count: number;
+  missing_count: number;
+  makeup_count: number;
+  excused_count: number;
+  pending_count: number;
   total_students: number;
+}
+
+export interface AssignmentSubmissionRow {
+  assignment_id: string;
+  student_id: string;
+  student_no: string;
+  student_name: string;
+  group_id: string | null;
+  group_name: string | null;
+  status: SubmissionStatus;
+  note: string;
+  updated_at: string | null;
+}
+
+export interface StudentHomeworkHistoryItem {
+  assignment_id: string;
+  assign_date: string;
+  subject_name: string;
+  title: string;
+  due_at: string;
+  status: SubmissionStatus;
+  note: string;
+  updated_at: string | null;
+}
+
+export interface StudentHomeworkHistory {
+  student: StudentInfo;
+  total: number;
+  submitted: number;
+  makeup: number;
+  missing: number;
+  excused: number;
+  pending: number;
+  items: StudentHomeworkHistoryItem[];
 }
 
 export interface RewardRecord {
@@ -194,9 +235,47 @@ export interface RewardRecord {
   group_id: string | null;
   target_name: string;
   points: number;
+  category: 'red_flower' | 'highlight' | 'stamp' | 'wish_reward' | string;
   reason: string;
   created_at: string;
   revoked_at: string | null;
+}
+
+export interface RewardRule {
+  id: string;
+  class_id: string;
+  name: string;
+  category: string;
+  target_type: 'student' | 'group' | 'both' | string;
+  default_points: number;
+  sort_order: number;
+  enabled: boolean;
+}
+
+export interface GroupRewardSummary {
+  group_id: string;
+  group_name: string;
+  color: string;
+  weekly_points: number;
+  term_points: number;
+}
+
+export interface StudentRewardSummary {
+  student_id: string;
+  student_no: string;
+  student_name: string;
+  group_name: string | null;
+  weekly_points: number;
+  term_points: number;
+}
+
+export interface RewardStats {
+  week_start_date: string;
+  term_start_date: string;
+  weekly_total: number;
+  term_total: number;
+  group_summaries: GroupRewardSummary[];
+  student_summaries: StudentRewardSummary[];
 }
 
 export interface DashboardPayload {

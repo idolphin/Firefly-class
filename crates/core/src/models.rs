@@ -370,8 +370,50 @@ pub struct Assignment {
     pub description: String,
     pub assign_date: String,
     pub due_at: String,
+    pub attachment_path: Option<String>,
     pub submitted_count: i64,
+    pub missing_count: i64,
+    pub makeup_count: i64,
+    pub excused_count: i64,
+    pub pending_count: i64,
     pub total_students: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssignmentSubmissionRow {
+    pub assignment_id: String,
+    pub student_id: String,
+    pub student_no: String,
+    pub student_name: String,
+    pub group_id: Option<String>,
+    pub group_name: Option<String>,
+    pub status: String, // pending | submitted | missing | makeup | excused
+    pub note: String,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StudentHomeworkHistoryItem {
+    pub assignment_id: String,
+    pub assign_date: String,
+    pub subject_name: String,
+    pub title: String,
+    pub due_at: String,
+    pub status: String,
+    pub note: String,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StudentHomeworkHistory {
+    pub student: StudentInfo,
+    pub total: i64,
+    pub submitted: i64,
+    pub makeup: i64,
+    pub missing: i64,
+    pub excused: i64,
+    pub pending: i64,
+    pub items: Vec<StudentHomeworkHistoryItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -383,9 +425,51 @@ pub struct RewardRecord {
     pub group_id: Option<String>,
     pub target_name: String,
     pub points: i32,
+    pub category: String, // red_flower | highlight | stamp | wish_reward
     pub reason: String,
     pub created_at: String,
     pub revoked_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RewardRule {
+    pub id: String,
+    pub class_id: String,
+    pub name: String,
+    pub category: String,
+    pub target_type: String, // student | group | both
+    pub default_points: i32,
+    pub sort_order: i32,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GroupRewardSummary {
+    pub group_id: String,
+    pub group_name: String,
+    pub color: String,
+    pub weekly_points: i64,
+    pub term_points: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StudentRewardSummary {
+    pub student_id: String,
+    pub student_no: String,
+    pub student_name: String,
+    pub group_name: Option<String>,
+    pub weekly_points: i64,
+    pub term_points: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RewardStats {
+    pub week_start_date: String,
+    pub term_start_date: String,
+    pub weekly_total: i64,
+    pub term_total: i64,
+    pub group_summaries: Vec<GroupRewardSummary>,
+    pub student_summaries: Vec<StudentRewardSummary>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
