@@ -1,5 +1,5 @@
-pub mod fullscreen;
-pub mod tts;
+pub mod desktop_layer;
 
-pub use fullscreen::{detect_fullscreen_app, FullscreenReport};
-pub use tts::{TtsController, TtsVoiceStatus};
+pub use desktop_layer::{
+    pin_to_desktop_bottom, primary_work_area, unpin_from_desktop, DesktopPinOutcome, DesktopRect,
+};

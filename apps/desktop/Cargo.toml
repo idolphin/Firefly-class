@@ -20,11 +20,10 @@ firefly-server = { path = "../../crates/server" }
 firefly-storage = { path = "../../crates/storage" }
 serde.workspace = true
 serde_json.workspace = true
-tauri = { version = "2.2.5", features = ["tray-icon", "image-png"] }
+tauri = { version = "2.2.5", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-autostart = "2.2.0"
 tauri-plugin-global-shortcut = "2.2.0"
 tauri-plugin-single-instance = "2.2.2"
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
-uuid.workspace = true

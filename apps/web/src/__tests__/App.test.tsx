@@ -1,195 +1,128 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { ScreenView } from '../pages/ScreenPage';
-import type { DashboardPayload } from '../types';
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import App from "../App";
+import type { BoardPayload } from "../types";
 
-const mockDashboard: DashboardPayload = {
-  class_info: {
-    id: 'class-401',
-    name: '四年级（1）班',
-    grade: '四年级',
-    academic_year: '2026-2027学年第一学期',
-    motto: '微光成炬，向阳生长',
-  },
-  screen_state: {
-    mode: 'today_board',
-    previous_mode: 'today_board',
-    dnd_until: null,
-    dnd_reason: null,
-    auto_restore_at: null,
-    auto_restore_rule_name: null,
-    spotlight_announcement_id: null,
-    active_activity: null,
-    fullscreen_detected: false,
-    foreground_app_name: null,
-    simulated_fullscreen_app: null,
-    tts_speaking: false,
-    tts_current_text: null,
-    font_scale: 1.0,
-    display_config: {
-      theme: 'firefly_warm',
-      layout: 'standard',
-      font_scale: 1.0,
-      target_display: 'primary',
-      show_announcements: true,
-      show_timetable: true,
-      show_current_next: true,
-      show_assignments: true,
-      show_countdowns: true,
-      show_rewards: true,
-      show_motto: true,
-    },
-    updated_at: '2026-12-07T01:00:00Z',
-  },
-  schedule: {
-    date: '2026-12-07',
-    weekday: 1,
-    weekday_label: '星期一',
-    week_number: 15,
-    week_parity: 'odd',
-    week_parity_label: '单周',
-    holiday_note: null,
-    phase: 'in_class',
-    phase_label: '上课中',
-    current_period: {
-      time_slot_id: 'slot-1',
-      slot_name: '第一节',
-      start_time: '08:30',
-      end_time: '09:10',
-      subject_id: 'sub-cn',
-      subject_name: '语文',
-      short_name: '语',
-      color: '#d97706',
-      prep_note: '请拿出语文课本',
-      is_overridden: false,
-      override_note: null,
-      status: 'current',
-    },
-    next_period: {
-      time_slot_id: 'slot-2',
-      slot_name: '第二节',
-      start_time: '09:20',
-      end_time: '10:00',
-      subject_id: 'sub-math',
-      subject_name: '数学',
-      short_name: '数',
-      color: '#2563eb',
-      prep_note: '请准备数学书和直尺',
-      is_overridden: false,
-      override_note: null,
-      status: 'upcoming',
-    },
-    minutes_until_next: 35,
-    today_periods: [],
-  },
-  announcements: [
+const mockBoard: BoardPayload = {
+  today_date_label: "11月26日",
+  today_iso: "2026-11-26",
+  weekday: 4,
+  weekday_label: "星期四",
+  cards: [
     {
-      id: 'ann-1',
-      class_id: 'class-401',
-      title: '今日大课间温馨提醒',
-      content: '请同学们按小组整理桌面书籍。',
-      status: 'published',
-      is_pinned: true,
-      starts_at: null,
-      expires_at: null,
-      updated_at: '2026-12-07T01:00:00Z',
+      id: "card-chinese",
+      kind: "note",
+      title: "语文",
+      content: "1. 完成《同步练习》第46—47页。",
+      color: "cream",
+      column_index: 0,
+      sort_order: 10,
+      updated_at: "2026-11-26T08:00:00Z",
+    },
+    {
+      id: "card-english",
+      kind: "note",
+      title: "英语",
+      content: "1. 背诵并默写单词。",
+      color: "navy",
+      column_index: 1,
+      sort_order: 10,
+      updated_at: "2026-11-26T08:00:00Z",
+    },
+    {
+      id: "card-timetable",
+      kind: "timetable",
+      title: "今日课表",
+      content: "",
+      color: "amber",
+      column_index: 2,
+      sort_order: 10,
+      updated_at: "2026-11-26T08:00:00Z",
     },
   ],
-  countdowns: [
-    {
-      id: 'cd-1',
-      class_id: 'class-401',
-      title: '四年级朗读与古诗文展示周',
-      target_date: '2026-12-18',
-      color: '#d97706',
-      priority: 10,
-      is_featured: true,
-      archived: false,
-    },
+  today_schedule: {
+    weekday: 4,
+    weekday_label: "星期四",
+    is_weekend: false,
+    morning: [
+      { weekday: 4, period_index: 1, section: "morning", label: "第1节", subject: "语文" },
+      { weekday: 4, period_index: 2, section: "morning", label: "第2节", subject: "数学" },
+    ],
+    afternoon: [
+      { weekday: 4, period_index: 5, section: "afternoon", label: "第5节", subject: "体育" },
+    ],
+  },
+  weekly_timetable: [
+    { weekday: 4, period_index: 1, section: "morning", label: "第1节", subject: "语文" },
+    { weekday: 4, period_index: 2, section: "morning", label: "第2节", subject: "数学" },
+    { weekday: 4, period_index: 5, section: "afternoon", label: "第5节", subject: "体育" },
   ],
-  assignments: [
-    {
-      id: 'asg-1',
-      class_id: 'class-401',
-      subject_id: 'sub-cn',
-      subject_name: '语文',
-      title: '《观潮》生字词摘抄',
-      description: '工整抄写重点词语两遍',
-      assign_date: '2026-12-07',
-      due_at: '明日 08:20',
-      attachment_path: 'assignments/sample_guide.txt',
-      submitted_count: 36,
-      missing_count: 3,
-      makeup_count: 2,
-      excused_count: 1,
-      pending_count: 2,
-      total_students: 44,
-    },
-  ],
-  recent_rewards: [],
-  weekly_flower_total: 12,
-  student_count: 44,
-  server_time: '2026-12-07T01:00:00Z',
+  config: {
+    font_scale: 1,
+    font_family: "handwriting",
+    left_margin_px: 168,
+    backdrop_mode: "wallpaper",
+    pinned_to_desktop: true,
+    remote_access_enabled: true,
+  },
+  lan: {
+    lan_ip: "192.168.1.10",
+    port: 47820,
+    mobile_url: "http://192.168.1.10:47820/mobile",
+    remote_access_enabled: true,
+    paired_device_count: 0,
+    is_desktop_host: false,
+  },
 };
 
-describe('Student Screen privacy, display modes & Phase 1 configuration', () => {
-  it('renders Today Board without exposing missing homework counts or student names', () => {
-    render(<ScreenView dashboard={mockDashboard} now={new Date('2026-12-07T08:45:00')} connection="connected" />);
-    expect(screen.getByText('四年级（1）班')).toBeInTheDocument();
-    expect(screen.getByText('今日大课间温馨提醒')).toBeInTheDocument();
-    expect(screen.getByText('《观潮》生字词摘抄')).toBeInTheDocument();
-    expect(screen.getByText(/第 15 周 · 单周/)).toBeInTheDocument();
-    expect(screen.queryByText(/36\/44/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/未交/)).not.toBeInTheDocument();
-  });
+class MockWebSocket {
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor() {
+    setTimeout(() => this.onopen?.(), 0);
+  }
+  close() {}
+}
 
-  it('hides dictation answer on Student Screen until teacher explicitly reveals it', () => {
-    const dictDash: DashboardPayload = {
-      ...mockDashboard,
-      screen_state: {
-        ...mockDashboard.screen_state,
-        mode: 'activity',
-        active_activity: {
-          activity_type: 'dictation',
-          title: '第一单元听写',
-          subtitle: '学生大屏默认隐藏答案',
-          step_index: 2,
-          step_total: 5,
-          visible_text: '奇观',
-          hide_mode: null,
-          paused: false,
-          reveal_answer: false,
-        },
-      },
-    };
-    render(<ScreenView dashboard={dictDash} now={new Date('2026-12-07T08:45:00')} connection="connected" />);
-    expect(screen.getByText(/第 2/)).toBeInTheDocument();
-    expect(screen.queryByText('奇观')).not.toBeInTheDocument();
-  });
-
-  it('respects module visibility switches, compact layout, and dark theme', () => {
-    const customDash: DashboardPayload = {
-      ...mockDashboard,
-      screen_state: {
-        ...mockDashboard.screen_state,
-        display_config: {
-          ...mockDashboard.screen_state.display_config,
-          theme: 'evening_dark',
-          layout: 'compact',
-          show_rewards: false,
-          show_countdowns: false,
-          show_motto: false,
-        },
-      },
-    };
-    const { container } = render(
-      <ScreenView dashboard={customDash} now={new Date('2026-12-07T08:45:00')} connection="connected" />,
+describe("Firefly Class slim board", () => {
+  beforeEach(() => {
+    window.history.pushState({}, "", "/");
+    vi.stubGlobal("WebSocket", MockWebSocket);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => mockBoard,
+      }),
     );
-    const root = container.firstElementChild;
-    expect(root?.getAttribute('data-theme')).toBe('evening_dark');
-    expect(root?.getAttribute('data-layout')).toBe('compact');
-    expect(screen.queryByText('近期表扬与小组成果')).not.toBeInTheDocument();
-    expect(screen.queryByText('班级倒数日')).not.toBeInTheDocument();
-    expect(screen.queryByText('微光成炬，向阳生长')).not.toBeInTheDocument();
+  });
+
+  it("renders the 3-column card board and opens editor on double-click", async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("board-card-card-chinese")).toBeInTheDocument();
+    });
+
+    expect(screen.getByText("今日课表")).toBeInTheDocument();
+    expect(screen.getByText("第1节")).toBeInTheDocument();
+    expect(screen.getByText("体育")).toBeInTheDocument();
+
+    fireEvent.doubleClick(screen.getByTestId("board-card-card-chinese"));
+    expect(screen.getByRole("dialog", { name: "编辑卡片" })).toBeInTheDocument();
+  });
+
+  it("opens weekly timetable editor when double-clicking 今日课表", async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("board-card-card-timetable")).toBeInTheDocument();
+    });
+
+    fireEvent.doubleClick(screen.getByTestId("board-card-card-timetable"));
+    expect(screen.getByRole("dialog", { name: "编辑周课表" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "周四" })).toBeInTheDocument();
   });
 });

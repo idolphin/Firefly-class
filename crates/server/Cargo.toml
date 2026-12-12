@@ -9,7 +9,6 @@ anyhow.workspace = true
 axum.workspace = true
 chrono.workspace = true
 firefly-core = { path = "../core" }
-firefly-platform = { path = "../platform" }
 firefly-storage = { path = "../storage" }
 futures-util.workspace = true
 hex.workspace = true

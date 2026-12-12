@@ -1,195 +1,86 @@
-use chrono::Utc;
-use firefly_core::{CommandRequest, CommandStatus, ControlAction, DisplayMode, MonitorDescriptor};
-use firefly_server::{start_server, AppEngine, WindowApplyOutcome, WindowBridge, DEFAULT_PORT};
+use firefly_core::BoardConfig;
+use firefly_platform::{pin_to_desktop_bottom, unpin_from_desktop};
+use firefly_server::{start_server, AppEngine, DesktopHostBridge, DEFAULT_PORT};
 use firefly_storage::Storage;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, LogicalPosition, LogicalSize, Manager, PhysicalPosition, Size, WindowEvent};
+use tauri::{AppHandle, LogicalSize, Manager, Size, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as AutostartManagerExt};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
-use uuid::Uuid;
 
-struct TauriWindowBridge {
+struct TauriBoardBridge {
     app: AppHandle,
 }
 
-impl WindowBridge for TauriWindowBridge {
-    fn apply_mode(&self, mode: DisplayMode, force_focus: bool) -> WindowApplyOutcome {
-        let Some(win) = self.app.get_webview_window("screen") else {
-            return WindowApplyOutcome {
-                status: CommandStatus::Error,
-                message: "未找到大屏桌面窗口句柄".to_string(),
-            };
+impl TauriBoardBridge {
+    fn apply_window_pin(&self, config: &BoardConfig) -> String {
+        let Some(win) = self.app.get_webview_window("board") else {
+            return "未找到桌面看板窗口".to_string();
         };
 
-        let result = match mode {
-            DisplayMode::Hidden => {
-                let _ = win.set_always_on_top(false);
-                let _ = win.set_fullscreen(false);
-                win.hide()
-                    .map(|_| (CommandStatus::Applied, "桌面大屏窗口已隐藏至系统托盘".to_string()))
-            }
-            DisplayMode::FloatingBar => {
-                let _ = win.set_fullscreen(false);
-                let _ = win.set_decorations(false);
-                let _ = win.set_always_on_top(true);
-                let _ = win.set_size(Size::Logical(LogicalSize::new(920.0, 88.0)));
-                if let Ok(Some(mon)) = win.current_monitor() {
-                    let scale = mon.scale_factor();
-                    let mon_w = mon.size().width as f64 / scale;
-                    let x = ((mon_w - 920.0) / 2.0).max(16.0);
-                    let _ = win.set_position(tauri::Position::Logical(LogicalPosition::new(x, 16.0)));
+        if config.pinned_to_desktop {
+            let _ = win.set_decorations(false);
+            let _ = win.set_skip_taskbar(true);
+            let _ = win.set_always_on_top(false);
+
+            #[cfg(target_os = "windows")]
+            {
+                if let Ok(hwnd) = win.hwnd() {
+                    let outcome =
+                        pin_to_desktop_bottom(hwnd.0 as isize, config.left_margin_px as i32);
+                    return outcome.message;
                 }
-                win.show()
-                    .map(|_| (CommandStatus::Applied, "已切换为置顶桌面课表浮条".to_string()))
+                return "已应用桌面窗口设置".to_string();
             }
-            DisplayMode::TodayBoard | DisplayMode::Activity => {
-                let _ = win.set_decorations(true);
-                let _ = win.set_always_on_top(false);
-                let _ = win.set_size(Size::Logical(LogicalSize::new(1280.0, 760.0)));
-                let _ = win.center();
-                let show_res = win.show();
-                let focus_ok = if force_focus {
-                    win.set_focus().is_ok()
-                } else {
-                    true
-                };
-                show_res.map(|_| {
-                    if force_focus && !focus_ok {
-                        (
-                            CommandStatus::ShownWithoutFocus,
-                            "窗口已显示，但系统拒绝强制抢占前台焦点，请通过托盘或快捷键切换".to_string(),
-                        )
-                    } else {
-                        (
-                            CommandStatus::Applied,
-                            if mode == DisplayMode::Activity {
-                                "桌面大屏已切换至独立课堂活动界面".to_string()
-                            } else {
-                                "桌面大屏已切换至今日看板".to_string()
-                            },
-                        )
-                    }
-                })
-            }
-        };
 
-        match result {
-            Ok((status, message)) => WindowApplyOutcome { status, message },
-            Err(e) => WindowApplyOutcome {
-                status: CommandStatus::Error,
-                message: format!("桌面窗口操作失败：{}", e),
-            },
+            #[cfg(not(target_os = "windows"))]
+            {
+                let outcome = pin_to_desktop_bottom(0, config.left_margin_px as i32);
+                return outcome.message;
+            }
+        } else {
+            let _ = win.set_decorations(true);
+            let _ = win.set_skip_taskbar(false);
+            let _ = win.set_size(Size::Logical(LogicalSize::new(1280.0, 760.0)));
+            let _ = win.center();
+
+            #[cfg(target_os = "windows")]
+            {
+                if let Ok(hwnd) = win.hwnd() {
+                    return unpin_from_desktop(hwnd.0 as isize).message;
+                }
+                return "已切换为普通桌面窗口模式".to_string();
+            }
+
+            #[cfg(not(target_os = "windows"))]
+            {
+                return unpin_from_desktop(0).message;
+            }
         }
     }
+}
 
+impl DesktopHostBridge for TauriBoardBridge {
     fn is_desktop_host(&self) -> bool {
         true
     }
 
-    fn autostart_status(&self) -> Option<bool> {
-        self.app.autolaunch().is_enabled().ok()
+    fn apply_board_config(&self, config: &BoardConfig) -> String {
+        self.apply_window_pin(config)
     }
 
-    fn set_autostart(&self, enabled: bool) -> anyhow::Result<bool> {
-        if enabled {
-            self.app
-                .autolaunch()
-                .enable()
-                .map_err(|e| anyhow::anyhow!("启用开机自启动失败: {e}"))?;
-        } else {
-            self.app
-                .autolaunch()
-                .disable()
-                .map_err(|e| anyhow::anyhow!("关闭开机自启动失败: {e}"))?;
-        }
-        Ok(self.app.autolaunch().is_enabled().unwrap_or(enabled))
-    }
-
-    fn list_monitors(&self) -> Vec<MonitorDescriptor> {
-        let Some(win) = self.app.get_webview_window("screen") else {
-            return vec![];
-        };
-        let primary_name = win
-            .primary_monitor()
-            .ok()
-            .flatten()
-            .and_then(|m| m.name().cloned());
-        let Ok(monitors) = win.available_monitors() else {
-            return vec![];
-        };
-        monitors
-            .into_iter()
-            .enumerate()
-            .map(|(idx, m)| {
-                let name = m
-                    .name()
-                    .cloned()
-                    .unwrap_or_else(|| format!("显示器 {}", idx + 1));
-                let is_primary = primary_name.as_deref() == Some(name.as_str()) || idx == 0;
-                MonitorDescriptor {
-                    id: if is_primary {
-                        "primary".to_string()
-                    } else {
-                        format!("monitor:{}", idx)
-                    },
-                    name,
-                    width: m.size().width,
-                    height: m.size().height,
-                    is_primary,
-                }
-            })
-            .collect()
-    }
-
-    fn apply_target_display(&self, target_display: &str) -> String {
-        let Some(win) = self.app.get_webview_window("screen") else {
-            return "未找到桌面窗口".to_string();
-        };
-        let target_mon = if target_display == "primary" {
-            win.primary_monitor().ok().flatten()
-        } else if let Some(idx_str) = target_display.strip_prefix("monitor:") {
-            idx_str
-                .parse::<usize>()
-                .ok()
-                .and_then(|idx| win.available_monitors().ok().and_then(|mut list| if idx < list.len() { Some(list.remove(idx)) } else { None }))
-        } else {
-            win.primary_monitor().ok().flatten()
-        };
-
-        if let Some(mon) = target_mon {
-            let pos = mon.position();
-            let _ = win.set_position(tauri::Position::Physical(PhysicalPosition::new(
-                pos.x + 24,
-                pos.y + 24,
-            )));
-            let label = mon
-                .name()
-                .cloned()
-                .unwrap_or_else(|| target_display.to_string());
-            format!("已移动大屏窗口至显示器 {} ({}×{})", label, mon.size().width, mon.size().height)
-        } else {
-            format!("已保存目标显示器 {}（当前未检测到该外接屏幕，保持主屏）", target_display)
+    fn show_board(&self) {
+        if let Some(win) = self.app.get_webview_window("board") {
+            let _ = win.show();
         }
     }
-}
 
-fn open_url_in_default_browser(url: &str) {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = std::process::Command::new("open").arg(url).spawn();
-    }
-    #[cfg(target_os = "windows")]
-    {
-        let _ = std::process::Command::new("cmd")
-            .args(["/C", "start", "", url])
-            .spawn();
-    }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
-    {
-        let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+    fn hide_board(&self) {
+        if let Some(win) = self.app.get_webview_window("board") {
+            let _ = win.hide();
+        }
     }
 }
 
@@ -199,7 +90,7 @@ fn resolve_data_dir(app: &AppHandle) -> PathBuf {
     }
     app.path()
         .app_data_dir()
-        .unwrap_or_else(|_| PathBuf::from(".firefly-data"))
+        .unwrap_or_else(|_| PathBuf::from(".firefly-board-data"))
 }
 
 fn resolve_web_dist(app: &AppHandle) -> Option<PathBuf> {
@@ -241,10 +132,8 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            // Single instance: focus existing screen window when user launches a second copy
-            if let Some(win) = app.get_webview_window("screen") {
+            if let Some(win) = app.get_webview_window("board") {
                 let _ = win.show();
-                let _ = win.set_focus();
             }
         }))
         .plugin(tauri_plugin_autostart::init(
@@ -255,15 +144,20 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
             let data_dir = resolve_data_dir(&handle);
-            let db_path = data_dir.join("firefly_class.db");
+            let db_path = data_dir.join("firefly_board.db");
             let storage = Storage::open(&db_path)?;
-            let bridge = Arc::new(TauriWindowBridge {
+            let bridge = Arc::new(TauriBoardBridge {
                 app: handle.clone(),
             });
+
+            // Apply saved desktop bottom-layer pinning right on launch
+            let initial_cfg = storage.get_config();
+            let pin_msg = bridge.apply_window_pin(&initial_cfg);
+            tracing::info!("{}", pin_msg);
+
             let engine = Arc::new(AppEngine::new(storage, bridge, port));
             app.manage(engine.clone());
 
-            // Start embedded local Axum HTTP + WebSocket server inside the same process
             let server_engine = engine.clone();
             let web_dir = resolve_web_dist(&handle);
             tauri::async_runtime::spawn(async move {
@@ -272,65 +166,64 @@ pub fn run() {
                 }
             });
 
-            // Intercept close on student screen window -> hide into system tray (keep background rules alive)
-            if let Some(win) = app.get_webview_window("screen") {
+            // Keep alive in tray when closed
+            if let Some(win) = app.get_webview_window("board") {
                 let win_clone = win.clone();
-                let engine_close = engine.clone();
                 win.on_window_event(move |event| {
                     if let WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
                         let _ = win_clone.hide();
-                        let _ = engine_close.execute_command(
-                            CommandRequest {
-                                command_id: format!("tray-close-{}", Uuid::new_v4()),
-                                issued_at: Some(Utc::now()),
-                                expires_at: None,
-                                action: ControlAction::HideScreen,
-                            },
-                            "desktop_window_close",
-                        );
                     }
                 });
             }
 
-            // Build System Tray
-            let show_board = MenuItem::with_id(app, "show_board", "打开今日看板", true, None::<&str>)?;
-            let show_bar = MenuItem::with_id(app, "show_bar", "切换课表浮条", true, None::<&str>)?;
-            let hide_screen = MenuItem::with_id(app, "hide_screen", "隐藏大屏到托盘", true, None::<&str>)?;
-            let open_admin = MenuItem::with_id(app, "open_admin", "打开教师管理后台", true, None::<&str>)?;
+            // Minimal system tray
+            let show_board = MenuItem::with_id(app, "show_board", "显示桌面看板", true, None::<&str>)?;
+            let hide_board = MenuItem::with_id(app, "hide_board", "隐藏桌面看板", true, None::<&str>)?;
+            let open_qr = MenuItem::with_id(app, "open_qr", "手机扫码编辑", true, None::<&str>)?;
+            let toggle_autostart =
+                MenuItem::with_id(app, "toggle_autostart", "切换开机自启动", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出萤火班级", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show_board, &show_bar, &hide_screen, &open_admin, &quit])?;
+            let menu = Menu::with_items(
+                app,
+                &[&show_board, &hide_board, &open_qr, &toggle_autostart, &quit],
+            )?;
 
             let engine_tray = engine.clone();
             let mut tray_builder = TrayIconBuilder::with_id("firefly-tray")
                 .menu(&menu)
-                .tooltip("Firefly Class · 萤火班级（后台运行中）")
-                .on_menu_event(move |app_handle, event| {
-                    let act = match event.id().as_ref() {
-                        "show_board" => Some(ControlAction::ShowTodayBoard { force: true }),
-                        "show_bar" => Some(ControlAction::ShowFloatingBar),
-                        "hide_screen" => Some(ControlAction::HideScreen),
-                        "open_admin" => {
-                            open_url_in_default_browser(&format!("http://127.0.0.1:{}/admin", port));
-                            None
+                .tooltip("Firefly Class · 教室桌面卡片看板")
+                .on_menu_event(move |app_handle, event| match event.id().as_ref() {
+                    "show_board" => {
+                        if let Some(win) = app_handle.get_webview_window("board") {
+                            let _ = win.show();
                         }
-                        "quit" => {
-                            app_handle.exit(0);
-                            None
+                    }
+                    "hide_board" => {
+                        if let Some(win) = app_handle.get_webview_window("board") {
+                            let _ = win.hide();
                         }
-                        _ => None,
-                    };
-                    if let Some(action) = act {
-                        let _ = engine_tray.execute_command(
-                            CommandRequest {
-                                command_id: format!("tray-{}", Uuid::new_v4()),
-                                issued_at: Some(Utc::now()),
-                                expires_at: None,
-                                action,
-                            },
-                            "system_tray",
+                    }
+                    "open_qr" => {
+                        if let Some(win) = app_handle.get_webview_window("board") {
+                            let _ = win.show();
+                        }
+                        let _ = engine_tray.events_tx.send(
+                            serde_json::json!({ "type": "open_qr_modal" }).to_string(),
                         );
                     }
+                    "toggle_autostart" => {
+                        let enabled = app_handle.autolaunch().is_enabled().unwrap_or(false);
+                        if enabled {
+                            let _ = app_handle.autolaunch().disable();
+                        } else {
+                            let _ = app_handle.autolaunch().enable();
+                        }
+                    }
+                    "quit" => {
+                        app_handle.exit(0);
+                    }
+                    _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
@@ -339,9 +232,8 @@ pub fn run() {
                         ..
                     } = event
                     {
-                        if let Some(win) = tray.app_handle().get_webview_window("screen") {
+                        if let Some(win) = tray.app_handle().get_webview_window("board") {
                             let _ = win.show();
-                            let _ = win.set_focus();
                         }
                     }
                 });
@@ -351,28 +243,22 @@ pub fn run() {
             }
             let _tray = tray_builder.build(app)?;
 
-            // Global shortcut: Ctrl+Shift+F (Win) / Super+Shift+F (macOS) to toggle Today Board
+            // Global shortcut: Ctrl+Shift+F toggles visibility
             let shortcut = Shortcut::new(Some(Modifiers::CONTROL | Modifiers::SHIFT), Code::KeyF);
-            let engine_hk = engine.clone();
-            if let Err(e) = app.global_shortcut().on_shortcut(shortcut, move |_app, _sc, event| {
-                if event.state() == ShortcutState::Pressed {
-                    let current = engine_hk.screen_state.lock().unwrap().mode;
-                    let action = if current == DisplayMode::Hidden {
-                        ControlAction::ShowTodayBoard { force: true }
-                    } else {
-                        ControlAction::HideScreen
-                    };
-                    let _ = engine_hk.execute_command(
-                        CommandRequest {
-                            command_id: format!("hotkey-{}", Uuid::new_v4()),
-                            issued_at: Some(Utc::now()),
-                            expires_at: None,
-                            action,
-                        },
-                        "global_shortcut",
-                    );
-                }
-            }) {
+            if let Err(e) = app
+                .global_shortcut()
+                .on_shortcut(shortcut, move |app_handle, _sc, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        if let Some(win) = app_handle.get_webview_window("board") {
+                            if win.is_visible().unwrap_or(true) {
+                                let _ = win.hide();
+                            } else {
+                                let _ = win.show();
+                            }
+                        }
+                    }
+                })
+            {
                 tracing::warn!("Global shortcut registration skipped: {}", e);
             }
 

@@ -11,7 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@chinese-fonts/yozai": "^3.0.0",
     "lucide-react": "^0.475.0",
+    "lxgw-wenkai-lite-webfont": "^1.7.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

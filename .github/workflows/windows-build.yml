@@ -6,6 +6,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   build-windows:
     runs-on: windows-latest
@@ -50,6 +53,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path release-artifacts | Out-Null
           New-Item -ItemType Directory -Force -Path $portable | Out-Null
           $nsis = Get-ChildItem -Path "$output/bundle/nsis" -Filter "*-setup.exe" -File | Select-Object -First 1
+          if (!$nsis) {
+            throw "NSIS installer (*-setup.exe) was not produced."
+          }
           $installer = "release-artifacts/Firefly-Class-Windows-x64-Setup.exe"
           $archive = "release-artifacts/Firefly-Class-Windows-x64-Portable.zip"
           Copy-Item $nsis.FullName $installer
@@ -65,3 +71,12 @@ jobs:
         with:
           name: firefly-class-windows-x64
           path: release-artifacts/
+
+      - name: Publish GitHub Release on version tags
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-artifacts/Firefly-Class-Windows-x64-Setup.exe
+            release-artifacts/Firefly-Class-Windows-x64-Portable.zip
+            release-artifacts/SHA256SUMS.txt

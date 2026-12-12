@@ -1,14 +1,14 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Firefly Class",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.firefly.class",
   "build": {
     "beforeDevCommand": {
       "script": "npm run build:web && npm run dev:web",
       "cwd": "../.."
     },
-    "devUrl": "http://127.0.0.1:5173/screen",
+    "devUrl": "http://127.0.0.1:5173/",
     "beforeBuildCommand": {
       "script": "npm run build:web",
       "cwd": "../.."
@@ -16,24 +16,29 @@
     "frontendDist": "../web/dist"
   },
   "app": {
+    "macOSPrivateApi": true,
     "withGlobalTauri": false,
     "windows": [
       {
-        "label": "screen",
-        "title": "Firefly Class · 萤火班级大屏",
-        "url": "/screen",
+        "label": "board",
+        "title": "Firefly Class · 桌面卡片看板",
+        "url": "/",
         "width": 1280,
         "height": 760,
-        "minWidth": 420,
-        "minHeight": 84,
+        "minWidth": 720,
+        "minHeight": 480,
         "resizable": true,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "skipTaskbar": true,
         "fullscreen": false,
         "center": true,
         "visible": true
       }
     ],
     "security": {
-      "csp": "default-src 'self' http://127.0.0.1:47820 ws://127.0.0.1:47820; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+      "csp": "default-src 'self' http://127.0.0.1:47820 ws://127.0.0.1:47820; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:"
     }
   },
   "bundle": {

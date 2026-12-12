@@ -11,6 +11,7 @@ apps/desktop/gen/
 *.db-shm
 *.db.bak.*
 .firefly-data/
+.firefly-board-data/
 data/
 media/
 

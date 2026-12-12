@@ -1208,23 +1208,19 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "uuid",
 ]
 
 [[package]]
 name = "firefly-core"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "serde",
- "serde_json",
 ]
 
 [[package]]
 name = "firefly-platform"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "serde",
  "windows 0.58.0",
 ]
@@ -1237,7 +1233,6 @@ dependencies = [
  "axum",
  "chrono",
  "firefly-core",
- "firefly-platform",
  "firefly-storage",
  "futures-util",
  "hex",
@@ -1263,7 +1258,6 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "tracing",
  "uuid",
 ]
 
